@@ -531,7 +531,7 @@ def ellipsoid_geometrie(
     # Querachsen: Breite zeigt Richtung Nachbarfinger. Nach richte_hand_aus
     # liegt der auf +x, also x senkrecht zur Fingerachse projizieren. Dicke
     # steht senkrecht auf beiden (Handruecken/Handflaeche).
-    # Die Basis MUSS rechtshaendig sein: gespiegelt zeigen die Flaechennormalen
+    # Die Basis muss auf jeden fall rechtshaendig sein: gespiegelt zeigen die Flaechennormalen
     # nach innen, und compute_implicit_distance in waehle_ganze_dreiecke
     # vertauscht dann innen und aussen.
     achse_laenge = normale / np.linalg.norm(normale)

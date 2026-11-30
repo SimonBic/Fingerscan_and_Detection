@@ -1550,6 +1550,9 @@ class HauptFenster(UI_Aufbau_Mixin, QMainWindow):
         self.aktueller_ordner = Path(gespeicherter_obj_pfad)
         self.isolieren_phase = None
         self.isolieren_wahl_container.setVisible(False)
+        # Bei "Selbst justieren" standen die Regler bis hierher noch da
+        self.ellipsoid_einstellen_container.setVisible(False)
+        self.navigatecontainer.setVisible(False)
         self.haupt_buttons_container.setVisible(True)
         print(f"Isolated finger saved in {gespeicherter_obj_pfad}")
         self.lade_und_zeige(Path(gespeicherter_obj_pfad))
@@ -1712,8 +1715,12 @@ class HauptFenster(UI_Aufbau_Mixin, QMainWindow):
         werte = self._ellipsoid_werte_lesen()
         self._ellipsoid_griffe_entfernen()
         original_ordner = Path(self.aktueller_ordner)
-        self.ellipsoid_einstellen_container.setVisible(False)
-        self.navigatecontainer.setVisible(False)
+        # Regler und Abbrechen bleiben waehrend des Schneidens stehen, gesperrt
+        # sind sie ueber _bedienung_sperren sowieso. Die Beschriftungen der
+        # Regler sind breiter als die Knoepfe, ausgeblendet wuerde die linke
+        # Spalte schmaler und der Viewer breiter. Die Ladeanzeige hat aber
+        # schon Groesse und Standbild vom alten Viewer und passt dann nicht
+        # mehr. Weg kommen sie erst in _isolieren_fertig bzw. lade_main_menu.
         print(f"Ellipsoid confirmed: {werte}")
         print("Cutting the finger out, this takes a moment")
         ablauf = self.isolieren_ablauf
