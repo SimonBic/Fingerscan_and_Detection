@@ -59,9 +59,7 @@ from logik.isolate_finger import (
     rendere_teile,
     load_teilmeshe_mit_textur,
     isolate_finger,
-    ellipsoid_geometrie,
-    ellipsoid_mesh,
-    finger_normale,
+    berechne_schnitt,
     lade_isolate_finger_parameter,
     speichere_isolate_finger_parameter)
 from logik.draw_area_on_scan import (
@@ -97,7 +95,6 @@ from ui_unterklassen.terminal.terminal_fenster import TerminalFenster
 from ui_unterklassen.hauptmenue.root_ordner_dialog import root_ordner_waehlen
 from ui_unterklassen.hauptmenue.hintergrund_arbeit import Arbeiter, HauptthreadAufruf, PlotterVertreter
 from ui_unterklassen.hauptmenue.ladeanzeige import Ladeanzeige
-from ui_unterklassen.hauptmenue.ellipsoid_griffe import EllipsoidGriffe
 import konstanten as k
 
 
@@ -132,14 +129,7 @@ class HauptFenster(UI_Aufbau_Mixin, QMainWindow):
         # Mehrfach-Vermessung: je Eintrag
         # {"flaeche", "flaeche_mm2", "umfang_mm", "actor", "zahl_actor"}
         self.vermessungen = []
-        self.ellipsoid_kontext = None
-        self.aktueller_ellipsoid_actor = None
-        # Ziehpfeile im Viewer und der seitliche Versatz, fuer den es keinen
-        # Regler gibt (breite, dicke)
-        self.ellipsoid_griffe = None
-        self.ellipsoid_versatz = (0.0, 0.0)
-        self._ellipsoid_geometrie = None
-        self._ellipsoid_ziehen_start = None
+        self.ebenen_kontext = None
         self.isolieren_phase = None
         self.genesungsverlauf_warteschlange = []
         self.genesungsverlauf_index = 0
@@ -1257,16 +1247,15 @@ class HauptFenster(UI_Aufbau_Mixin, QMainWindow):
 
     def _isolieren_zuruecksetzen(self):
         #Nach Abbruch oder Fehler darf nichts vom alten Durchlauf (Modus,
-        #Phase, Weiter-Knopf, Ellipsoid-Regler) im naechsten haengen bleiben
+        #Phase, Weiter-Knopf, Ebenen-Regler) im naechsten haengen bleiben
         self.isolieren_ablauf = None
         self.automatisch_modus_aktiv = False
         self.isolieren_phase = None
-        self.aktueller_ellipsoid_actor = None
-        self._ellipsoid_griffe_entfernen()
+        self.ebenen_kontext = None
         self.button_weiter.setText("Weiter")
         self.button_weiter.setVisible(False)
         self._markieren_beenden()
-        self.ellipsoid_einstellen_container.setVisible(False)
+        self.ebene_einstellen_container.setVisible(False)
 
     def _markieren_beenden(self):
         # Die Fingerspitzen sind fertig angeklickt (oder abgebrochen), ab
@@ -1421,8 +1410,8 @@ class HauptFenster(UI_Aufbau_Mixin, QMainWindow):
     def _isolieren_starten(self, manuell):
         # Gemeinsamer Start fuer "Automatische Einstellungen" und "Selbst
         # justieren". Unterschied: manuell kommen nach dem Markieren noch die
-        # Ellipsoid-Regler, automatisch wird gleich mit den gespeicherten
-        # Werten geschnitten.
+        # Regler fuer die Schnittebene, automatisch wird gleich mit den
+        # gespeicherten Werten geschnitten.
         self.button_automatisch.setVisible(False)
         self.button_manuell.setVisible(False)
         self.navigatecontainer.setVisible(True)
@@ -1434,7 +1423,7 @@ class HauptFenster(UI_Aufbau_Mixin, QMainWindow):
             print("No parameters saved yet for this patient, using the defaults")
         if manuell:
             # Die Regler starten bei den Werten des Patienten, sonst beim Standard
-            self._ellipsoid_regler_setzen(gespeichert)
+            self._ebenen_regler_setzen(gespeichert)
 
         self.isolieren_ablauf = isolate_finger(
             str(ordner),
@@ -1466,30 +1455,20 @@ class HauptFenster(UI_Aufbau_Mixin, QMainWindow):
         ablauf = self.isolieren_ablauf
         self._im_hintergrund(lambda: next(ablauf), fertig, k.ISOLIEREN_LADEN_HINWEIS)
 
-    def _ellipsoid_regler_setzen(self, werte):
+    def _ebenen_regler_setzen(self, werte):
         # Fehlende Werte vom Standard. Signale aus, sonst wuerde jeder Regler
         # schon jetzt die Vorschau rechnen wollen, die es noch gar nicht gibt.
         werte = {**k.ISOLIEREN_STANDARD_WERTE, **werte}
-        for regler, wert in ((self.slider_radius, werte["radius_faktor"] * 100),
-                             (self.slider_dicke, werte["dicken_faktor"] * 100),
-                             (self.slider_laenge, werte["laengen_faktor"] * 100),
-                             (self.slider_unterschreitung, werte["unterschreitung"] * 100),
+        for regler, wert in ((self.slider_abstand, werte["schnitt_abstand"]),
                              (self.slider_pca_radius, werte["pca_radius"])):
             regler.blockSignals(True)
             regler.setValue(int(round(wert)))
             regler.blockSignals(False)
-        self.ellipsoid_versatz = (werte["versatz_breite"], werte["versatz_dicke"])
 
-    def _ellipsoid_werte_lesen(self):
-        # Alles, was den Ellipsoid festlegt: die Regler und der Versatz
+    def _ebenen_werte_lesen(self):
         return {
-            "radius_faktor": self.slider_radius.value() / 100,
-            "dicken_faktor": self.slider_dicke.value() / 100,
-            "laengen_faktor": self.slider_laenge.value() / 100,
-            "unterschreitung": self.slider_unterschreitung.value() / 100,
+            "schnitt_abstand": float(self.slider_abstand.value()),
             "pca_radius": float(self.slider_pca_radius.value()),
-            "versatz_breite": self.ellipsoid_versatz[0],
-            "versatz_dicke": self.ellipsoid_versatz[1],
         }
 
     def weiter_klick(self):
@@ -1507,25 +1486,20 @@ class HauptFenster(UI_Aufbau_Mixin, QMainWindow):
                                  k.ISOLIEREN_RECHNEN_HINWEIS)
             return
 
-        # Manuell: erst die Fingerachse rechnen, dann kommen die Regler
-        self.isolieren_phase = "ellipsoid"
+        # Manuell: erst die Falte rechnen, dann kommen die Regler
+        self.isolieren_phase = "ebene"
 
         def fertig(kontext, fehler):
             if fehler is not None:
                 self._isolieren_fehlgeschlagen(fehler)
                 return
-            self.ellipsoid_kontext = kontext
-            self.ellipsoid_einstellen_container.setVisible(True)
+            self.ebenen_kontext = kontext
+            self.ebene_einstellen_container.setVisible(True)
             # Auch beim Einstellen noch abbrechen koennen
             self.navigatecontainer.setVisible(True)
-            self.hinweis_label.setText(k.ISOLIEREN_ELLIPSOID_HINWEIS)
-            self.ellipsoid_griffe = EllipsoidGriffe(
-                self.plotter,
-                kontext["hand_ausgerichtet"].length * k.ISOLIEREN_PFEIL_ANTEIL,
-                self._ellipsoid_ziehen_beginnt,
-                self._ellipsoid_gezogen)
-            self.aktualisiere_ellipsoid_vorschau()
-            print("Fingertips accepted, now adjust the cutting ellipsoid with the arrows or the sliders")
+            self.hinweis_label.setText(k.ISOLIEREN_EBENE_HINWEIS)
+            self.aktualisiere_ebenen_vorschau()
+            print("Fingertips accepted, now adjust the cutting plane with the sliders")
 
         self._im_hintergrund(lambda: next(ablauf), fertig, k.ISOLIEREN_ACHSE_HINWEIS)
 
@@ -1545,13 +1519,13 @@ class HauptFenster(UI_Aufbau_Mixin, QMainWindow):
         if werte is not None:
             # Erst jetzt, wo Schneiden und Speichern geklappt haben
             speichere_isolate_finger_parameter(original_ordner, **werte)
-            print(f"Ellipsoid values saved for the next isolation of this patient: {werte}")
+            print(f"Cutting values saved for the next isolation of this patient: {werte}")
 
         self.aktueller_ordner = Path(gespeicherter_obj_pfad)
         self.isolieren_phase = None
         self.isolieren_wahl_container.setVisible(False)
         # Bei "Selbst justieren" standen die Regler bis hierher noch da
-        self.ellipsoid_einstellen_container.setVisible(False)
+        self.ebene_einstellen_container.setVisible(False)
         self.navigatecontainer.setVisible(False)
         self.haupt_buttons_container.setVisible(True)
         print(f"Isolated finger saved in {gespeicherter_obj_pfad}")
@@ -1610,110 +1584,31 @@ class HauptFenster(UI_Aufbau_Mixin, QMainWindow):
             return
         super().closeEvent(event)
 
-    def aktualisiere_ellipsoid_vorschau(self):
-        if self.aktueller_ellipsoid_actor is not None:
-            self.plotter.remove_actor(self.aktueller_ellipsoid_actor, reset_camera=False, render=False)
+    def aktualisiere_ebenen_vorschau(self):
+        if self.ebenen_kontext is None:
+            return
+        werte = self._ebenen_werte_lesen()
+        self.label_abstand.setText(f"Abstand über der Falte: {werte['schnitt_abstand']:.0f} mm")
+        #Der Kantengraph kommt fertig aus der Pipeline, Achse und Ebene neu zu
+        #rechnen kostet damit nur wenige Millisekunden, das darf am Regler haengen.
+        try:
+            ebenen_punkt, normale, anzahl = berechne_schnitt(**self.ebenen_kontext, **werte)
+        except ValueError as e:
+            #Zu wenige Punkte fuer die PCA, im Regler-Callback lieber melden als abstuerzen
+            self.hinweis_label.setText(f"Fehler: {e}")
+            print(f"Cutting plane could not be computed: {e}")
+            return
+        self.label_pca_radius.setText(f"Achsen-Radius: {werte['pca_radius']:.0f} mm ({anzahl} Punkte)")
 
-        werte = self._ellipsoid_werte_lesen()
-        pca_radius = werte.pop("pca_radius")
-        self.label_radius.setText(f"Breite: {werte['radius_faktor']:.2f}")
-        self.label_dicke.setText(f"Dicke: {werte['dicken_faktor']:.2f}")
-        self.label_laenge.setText(f"Länge: {werte['laengen_faktor']:.2f}")
-        self.label_unterschreitung.setText(f"Unterschreitung: {werte['unterschreitung']:.2f}")
-
-        if pca_radius != self.ellipsoid_kontext.get("pca_radius"):
-            #Der Kantengraph kommt fertig aus der Pipeline, die Neuberechnung
-            #kostet damit nur wenige Millisekunden - das darf am Regler haengen.
-            normale, verwendete_vertices, avg_point_of_hurt_finger = finger_normale(
-                self.ellipsoid_kontext["hand_ausgerichtet"],
-                self.ellipsoid_kontext["hurt_finger"],
-                pca_radius,
-                self.ellipsoid_kontext["kantengraph"],
-            )
-            self.ellipsoid_kontext["normale"] = normale
-            self.ellipsoid_kontext["verwendete_vertices"] = verwendete_vertices
-            self.ellipsoid_kontext["avg_point_of_hurt_finger"] = avg_point_of_hurt_finger
-            self.ellipsoid_kontext["pca_radius"] = pca_radius
-            print(f"PCA radius set to {pca_radius:.0f} mm, {len(verwendete_vertices)} points used for the finger normal")
-
-        self.label_pca_radius.setText(
-            f"Achsen-Radius: {pca_radius:.0f} mm "
-            f"({len(self.ellipsoid_kontext['verwendete_vertices'])} Punkte)"
-        )
-
-        # Die Geometrie wird gemerkt, die Pfeile und das Ziehen brauchen
-        # Mitte, Achsen und die Bezugslaengen fuer die Umrechnung mm -> Faktor
-        self._ellipsoid_geometrie = ellipsoid_geometrie(
-            self.ellipsoid_kontext["avg_point_of_hurt_finger"],
-            self.ellipsoid_kontext["normale"],
-            self.ellipsoid_kontext["verwendete_vertices"],
-            self.ellipsoid_kontext["tiefster_punkt"],
-            **werte,
-        )
-        self.aktueller_ellipsoid_actor = self.plotter.add_mesh(
-            ellipsoid_mesh(self._ellipsoid_geometrie), color="darkcyan", opacity=0.3,
-            pickable=False, render=False)
-        if self.ellipsoid_griffe is not None:
-            self.ellipsoid_griffe.zeige(self._ellipsoid_geometrie)
+        groesse = self.ebenen_kontext["hand"].length * k.ISOLIEREN_EBENE_ANTEIL
+        #Fester Name, dann ersetzt die neue Ebene die alte
+        self.plotter.add_mesh(
+            p_v.Plane(center=ebenen_punkt, direction=normale, i_size=groesse, j_size=groesse),
+            color="darkcyan", opacity=0.4, pickable=False, name="isolieren_ebene", render=False)
         self.plotter.render()
 
-    def _ellipsoid_ziehen_beginnt(self):
-        # Klick auf einen Pfeil oder mit der Feststelltaste. Gezogen wird
-        # immer ab diesem Stand, sonst summieren sich die Rundungen der
-        # Regler (Schritte von 0.01) bei jeder Mausbewegung auf.
-        self._ellipsoid_ziehen_start = (self._ellipsoid_werte_lesen(), self._ellipsoid_geometrie)
-
-    def _ellipsoid_gezogen(self, griff, delta):
-        # delta kommt von EllipsoidGriffe: mm entlang des Pfeils, beim
-        # Verschieben ein Vektor in mm. Hier wird daraus wieder ein Reglerwert.
-        werte, geometrie = self._ellipsoid_ziehen_start
-        halbachsen = geometrie["halbachsen"]
-        achsen = geometrie["achsen"]
-        radius_original = geometrie["radius_original"]
-        original_laenge = geometrie["original_laenge"]
-
-        if griff == "laenge":
-            # Die Unterkante bleibt stehen, die Spitze wandert also um die
-            # DOPPELTE Aenderung der Halbachse. Mit dem halben Mausweg bleibt
-            # der Pfeil unter der Maus.
-            neu = [(self.slider_laenge, (halbachsen["laenge"] + delta / 2) / original_laenge)]
-        elif griff == "breite":
-            neu = [(self.slider_radius, (halbachsen["breite"] + delta) / radius_original)]
-        elif griff == "dicke":
-            neu = [(self.slider_dicke, (halbachsen["dicke"] + delta) / radius_original)]
-        else:
-            # Entlang des Fingers ist Verschieben genau die Unterschreitung,
-            # nach oben heisst weniger. Am Reglerende bleibt er dort stehen.
-            # Quer dazu gibt es keinen Regler, das ist der Versatz.
-            neu = [(self.slider_unterschreitung,
-                    werte["unterschreitung"] - np.dot(delta, achsen["laenge"]) / original_laenge)]
-            self.ellipsoid_versatz = (
-                float(werte["versatz_breite"] + np.dot(delta, achsen["breite"]) / radius_original),
-                float(werte["versatz_dicke"] + np.dot(delta, achsen["dicke"]) / radius_original))
-
-        # Regler ohne Signal setzen, sonst rechnet jeder einzeln die Vorschau.
-        # setValue klemmt dabei von selbst auf den Bereich des Reglers.
-        for regler, wert in neu:
-            regler.blockSignals(True)
-            regler.setValue(int(round(wert * 100)))
-            regler.blockSignals(False)
-        self.aktualisiere_ellipsoid_vorschau()
-
-    def ellipsoid_versatz_zuruecksetzen_klick(self):
-        # Nur seitlich zurueck auf die Fingerachse. Entlang des Fingers steckt
-        # die Verschiebung in der Unterschreitung, die hat ihren eigenen Regler.
-        self.ellipsoid_versatz = (0.0, 0.0)
-        self.aktualisiere_ellipsoid_vorschau()
-        print("Ellipsoid moved back onto the finger axis")
-
-    def _ellipsoid_griffe_entfernen(self):
-        if self.ellipsoid_griffe is not None:
-            self.ellipsoid_griffe.entfernen()
-            self.ellipsoid_griffe = None
-
-    def ellipsoid_bestaetigen_klick(self):
-        werte = self._ellipsoid_werte_lesen()
-        self._ellipsoid_griffe_entfernen()
+    def ebene_bestaetigen_klick(self):
+        werte = self._ebenen_werte_lesen()
         original_ordner = Path(self.aktueller_ordner)
         # Regler und Abbrechen bleiben waehrend des Schneidens stehen, gesperrt
         # sind sie ueber _bedienung_sperren sowieso. Die Beschriftungen der
@@ -1721,7 +1616,7 @@ class HauptFenster(UI_Aufbau_Mixin, QMainWindow):
         # Spalte schmaler und der Viewer breiter. Die Ladeanzeige hat aber
         # schon Groesse und Standbild vom alten Viewer und passt dann nicht
         # mehr. Weg kommen sie erst in _isolieren_fertig bzw. lade_main_menu.
-        print(f"Ellipsoid confirmed: {werte}")
+        print(f"Cutting plane confirmed: {werte}")
         print("Cutting the finger out, this takes a moment")
         ablauf = self.isolieren_ablauf
 

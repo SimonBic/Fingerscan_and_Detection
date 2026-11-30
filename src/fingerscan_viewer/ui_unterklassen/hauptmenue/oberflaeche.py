@@ -52,32 +52,28 @@ class UI_Aufbau_Mixin:
         self.button_automatisch = self._knopf("Automatische\nEinstellungen\nverwenden", self.automatisch_klick, wahl_layout)
         self.button_manuell = self._knopf("Selbst justieren", self.manuell_klick, wahl_layout)
 
-        self.ellipsoid_einstellen_container = QWidget()
-        ellipsoid_layout = QVBoxLayout(self.ellipsoid_einstellen_container)
-        self.label_radius = QLabel("Breite: 2.00")
-        self.slider_radius = self._ellipsoid_slider(100, 400, 200, ellipsoid_layout, self.label_radius)
-        self.label_dicke = QLabel("Dicke: 2.00")
-        self.slider_dicke = self._ellipsoid_slider(100, 400, 200, ellipsoid_layout, self.label_dicke)
-        self.label_laenge = QLabel("Länge: 0.80")
-        self.slider_laenge = self._ellipsoid_slider(30, 150, 80, ellipsoid_layout, self.label_laenge)
-        self.label_unterschreitung = QLabel("Unterschreitung: 0.45")
-        self.slider_unterschreitung = self._ellipsoid_slider(0, 100, 45, ellipsoid_layout, self.label_unterschreitung)
+        self.ebene_einstellen_container = QWidget()
+        ebene_layout = QVBoxLayout(self.ebene_einstellen_container)
+        abstand = k.ISOLIEREN_STANDARD_WERTE["schnitt_abstand"]
+        self.label_abstand = QLabel(f"Abstand über der Falte: {abstand:.0f} mm")
+        self.slider_abstand = self._ebenen_slider(
+            k.ISOLIEREN_ABSTAND_MIN, k.ISOLIEREN_ABSTAND_MAX, int(abstand), ebene_layout, self.label_abstand)
+        self.slider_abstand.setToolTip(
+            "Wie weit über der Zwischenfingerfalte entlang der Fingerachse geschnitten wird. "
+            "Hängt der Nachbarfinger nach dem Schnitt noch dran, den Abstand vergrößern."
+        )
         self.label_pca_radius = QLabel(f"Achsen-Radius: {k.PCA_RADIUS:.0f} mm")
-        self.slider_pca_radius = self._ellipsoid_slider(
+        self.slider_pca_radius = self._ebenen_slider(
             int(k.PCA_RADIUS_MIN), int(k.PCA_RADIUS_MAX), int(k.PCA_RADIUS),
-            ellipsoid_layout, self.label_pca_radius)
+            ebene_layout, self.label_pca_radius)
         self.slider_pca_radius.setToolTip(
             "Wie weit ab der Fingerkuppe ENTLANG DER OBERFLÄCHE Punkte für die "
             "Fingerachse gesammelt werden. Zu klein: die Achse wird instabil, weil "
             "nur die runde Kuppe erfasst ist. Zu groß: der Knöchel zieht die Achse schief."
         )
-        # Mit der Feststelltaste seitlich verschoben gibt es keinen Regler, der
-        # das zuruecknimmt, also ein eigener Knopf
-        self.button_versatz_zuruecksetzen = self._knopf(
-            "Verschiebung\nzurücksetzen", self.ellipsoid_versatz_zuruecksetzen_klick, ellipsoid_layout)
-        self.button_ellipsoid_bestaetigen = self._knopf("Bestätigen", self.ellipsoid_bestaetigen_klick, ellipsoid_layout)
-        self.knopf_layout.addWidget(self.ellipsoid_einstellen_container)
-        self.ellipsoid_einstellen_container.setVisible(False)
+        self.button_ebene_bestaetigen = self._knopf("Bestätigen", self.ebene_bestaetigen_klick, ebene_layout)
+        self.knopf_layout.addWidget(self.ebene_einstellen_container)
+        self.ebene_einstellen_container.setVisible(False)
 
         self.button_weiter = self._knopf("Weiter", self.weiter_klick, wahl_layout)
         self.button_weiter.setVisible(False)
@@ -349,11 +345,11 @@ class UI_Aufbau_Mixin:
         ziel_layout.addWidget(button)
         return button
 
-    def _ellipsoid_slider(self, minimum, maximum, start, ziel_layout, label) -> QSlider:
+    def _ebenen_slider(self, minimum, maximum, start, ziel_layout, label) -> QSlider:
         slider = QSlider(Qt.Horizontal)
         slider.setRange(minimum, maximum)
         slider.setValue(start)
-        slider.valueChanged.connect(self.aktualisiere_ellipsoid_vorschau)
+        slider.valueChanged.connect(self.aktualisiere_ebenen_vorschau)
         ziel_layout.addWidget(label)
         ziel_layout.addWidget(slider)
         return slider
