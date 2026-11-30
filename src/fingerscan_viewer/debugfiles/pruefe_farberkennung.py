@@ -15,7 +15,7 @@ from logik.farberkennung import (
     schwelle_aus_verteilung,
     texel_koordinaten,
 )
-from logik.isolate_finger import load_teilmeshe_mit_textur
+from logik.scan_laden_speichern import load_teilmeshe_mit_textur
 
 Image.MAX_IMAGE_PIXELS = None       # die Scanner liefern 8192x8192
 

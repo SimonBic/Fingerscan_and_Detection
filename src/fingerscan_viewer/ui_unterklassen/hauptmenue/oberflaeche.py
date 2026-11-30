@@ -60,7 +60,9 @@ class UI_Aufbau_Mixin:
             k.ISOLIEREN_ABSTAND_MIN, k.ISOLIEREN_ABSTAND_MAX, int(abstand), ebene_layout, self.label_abstand)
         self.slider_abstand.setToolTip(
             "Wie weit über der Zwischenfingerfalte entlang der Fingerachse geschnitten wird. "
-            "Hängt der Nachbarfinger nach dem Schnitt noch dran, den Abstand vergrößern."
+            "Hängt der Nachbarfinger nach dem Schnitt noch dran, den Abstand vergrößern. "
+            f"Unter {k.ISOLIEREN_ZYLINDER_OBEN:.0f} mm trennt die Ebene trotzdem dort, darunter geht es "
+            "nur in einem Zylinder um den Finger weiter, z. B. wenn eine Markierung unter die Falte ragt."
         )
         self.label_pca_radius = QLabel(f"Achsen-Radius: {k.PCA_RADIUS:.0f} mm")
         self.slider_pca_radius = self._ebenen_slider(

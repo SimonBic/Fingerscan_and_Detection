@@ -80,7 +80,7 @@ Auf Finger isolieren klicken, dann entweder automatische Einstellungen verwenden
 
 Auf "Fertig markiert" klicken. Falls selbst justieren geklickt wurde, erscheint eine Schnittebene quer über dem Finger. Alles, was über der Ebene liegt und mit dem verletzten Finger verbunden ist, bleibt beim Isolieren übrig. Links gibt es zwei Regler:
 
-- Abstand über der Falte: wie weit über der Zwischenfingerfalte geschnitten wird (Standard 5 mm). Hängt der Nachbarfinger auf der anderen Seite nach dem Schnitt noch dran, weil dort die Falte höher liegt, den Abstand vergrößern.
+- Abstand über der Falte: wie weit über der Zwischenfingerfalte geschnitten wird (Standard 1 mm). Hängt der Nachbarfinger auf der anderen Seite nach dem Schnitt noch dran, weil dort die Falte höher liegt, den Abstand vergrößern. Ragt eine Markierung unter die Falte, den Abstand unter 1 mm stellen. Dann erscheint ein orangener Zylinder um den Finger: Die Ebene trennt weiterhin 1 mm über der Falte, darunter bleibt bis zum eingestellten Abstand nur übrig, was im Zylinder liegt.
 
 - Achsen-Radius: wie weit ab der Fingerkuppe Punkte für die Fingerachse gesammelt werden. Steht die Ebene schief, hier nachjustieren.
 

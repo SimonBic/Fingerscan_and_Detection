@@ -298,9 +298,20 @@ ISOLIEREN_STANDARD_WERTE = {
     "schnitt_abstand": 1.0,
     "pca_radius": PCA_RADIUS,
 }
+# Liegt der Abstand darunter (z.B. weil eine Markierung unter die Falte
+# ragt), trennt die Ebene trotzdem hier, in mm ueber der Falte. Darunter kommt
+# bis zum eingestellten Abstand nur dazu, was in einem Zylinder um die
+# Fingerachse liegt. Direkt auf der Falte waere zu knapp, das ist der
+# Sattelpunkt, an dem sich beide Finger beruehren.
+ISOLIEREN_ZYLINDER_OBEN = 1.0
+# Zylinderradius = dickste Stelle des Fingers + dieser Zuschlag in mm
+ISOLIEREN_ZYLINDER_ZUSCHLAG = 2.0
+# Beim Messen der dicksten Stelle zaehlen die untersten mm ueber der
+# Trennebene nicht, dort laeuft die Schwimmhaut Richtung Nachbar aus
+ISOLIEREN_ZYLINDER_MESS_AB = 5.0
 # Grenzen des Abstand-Reglers in mm
-ISOLIEREN_ABSTAND_MIN = -10
-ISOLIEREN_ABSTAND_MAX = 20
+ISOLIEREN_ABSTAND_MIN = -25
+ISOLIEREN_ABSTAND_MAX = 25
 # Vorschau der Schnittebene bei "Selbst justieren", Kantenlaenge als Anteil
 # der Scan-Diagonale wie bei den Kugeln
 ISOLIEREN_EBENE_ANTEIL = 0.3
@@ -319,8 +330,7 @@ ISOLIEREN_ZU_NAH_HINWEIS = ("Der zweite Punkt lag nur {abstand:.1f} mm neben dem
 ISOLIEREN_LADEN_HINWEIS = "Scan wird für das Isolieren vorbereitet, bitte warten ..."
 ISOLIEREN_ACHSE_HINWEIS = "Fingerachse wird berechnet, bitte warten ..."
 ISOLIEREN_EBENE_HINWEIS = ("Schnittebene einstellen: alles über der Ebene, das mit dem verletzten Finger "
-                           "verbunden ist, bleibt übrig.\nDen Abstand so wählen, dass der Nachbarfinger "
-                           "abgetrennt ist. Dann auf 'Bestätigen' klicken.")
+                           "verbunden ist, bleibt übrig.")
 ISOLIEREN_RECHNEN_HINWEIS = "Finger wird ausgeschnitten und gespeichert, bitte warten ..."
 ISOLIEREN_FERTIG_HINWEIS = "Finger isoliert und gespeichert: {name}"
 ISOLIEREN_VERWORFEN_HINWEIS = "Neuer Finger verworfen, der bisherige isolierte Finger bleibt."

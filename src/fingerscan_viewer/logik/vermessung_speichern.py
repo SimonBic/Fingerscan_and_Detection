@@ -7,7 +7,7 @@ als eigenen Scan-Ordner unter 'vermessene_scans' ab:
       material_*.png              (schreibt trimesh mit)
       <scan_name>_vermessen.xlsx  Ergebnisliste
 
-Der Aufbau folgt speichere_isolierten_finger() aus isolate_finger.py und
+Der Aufbau folgt speichere_isolierten_finger() aus scan_laden_speichern.py und
 speichere_genesungsverlauf() aus heatmap3D.py: alle Geometrien landen in
 EINER trimesh.Scene, ein einziges scene.export() schreibt OBJ + MTL +
 Texturbilder in den Zielordner.

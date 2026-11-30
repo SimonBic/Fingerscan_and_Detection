@@ -247,7 +247,7 @@ def modul_einlesen(name, datei, funktionen, klassen):
 
 def namen_aus_importen(baum, module):
     #Welcher Name in diesem Modul steht fuer was aus dem eigenen Paket?
-    #    from logik.isolate_finger import rendere_teile   -> ("logik.isolate_finger", "rendere_teile")
+    #    from logik.scan_laden_speichern import rendere_teile   -> ("logik.scan_laden_speichern", "rendere_teile")
     #    import konstanten as k                           -> ("konstanten", None), also ein Modul
     namen = {}
     for knoten in ast.walk(baum):

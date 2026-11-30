@@ -8,7 +8,9 @@ Läuft komplett lokal.
 
 ### Finger isolieren
 
-Aus dem kompletten Handscan wird der verletzte Finger automatisch herausgeschnitten. Man klickt zwei Punkte an (Fingernagel des verletzten Fingers und dann des Nachbarfingers), der Rest läuft automatisch: Hand ausrichten, geodätischen Pfad zwischen beiden Fingern berechnen (Dijkstra), den tiefsten Punkt davon als Zwischenfingerfalte nehmen und per PCA die Fingerachse bestimmen. Geschnitten wird mit einer Ebene, deren Normale die Fingerachse ist, standardmäßig 5 mm über der Zwischenfingerfalte. Was unter der Ebene liegt, fällt weg, und von dem, was darüber liegt, bleibt nur der Teil, der über die Oberfläche mit dem angeklickten Finger verbunden ist. So fällt auch der Nachbarfinger weg.
+Aus dem kompletten Handscan wird der verletzte Finger automatisch herausgeschnitten. Man klickt zwei Punkte an (Fingernagel des verletzten Fingers und dann des Nachbarfingers), der Rest läuft automatisch: Hand ausrichten, geodätischen Pfad zwischen beiden Fingern berechnen (Dijkstra), den tiefsten Punkt davon als Zwischenfingerfalte nehmen und per PCA die Fingerachse bestimmen. Geschnitten wird mit einer Ebene, deren Normale die Fingerachse ist, standardmäßig 1 mm über der Zwischenfingerfalte. Was unter der Ebene liegt, fällt weg, und von dem, was darüber liegt, bleibt nur der Teil, der über die Oberfläche mit dem angeklickten Finger verbunden ist. So fällt auch der Nachbarfinger weg.
+
+Ragt eine Markierung unter die Falte, kann der Abstand auch unter 1 mm gestellt werden. Die trennende Ebene bleibt dann 1 mm über der Falte, darunter wird bis zum eingestellten Abstand nur behalten, was in einem Zylinder um die Fingerachse liegt (Radius = dickste Stelle des Fingers + 2 mm). So kommt der Nachbarfinger nicht über die Handfläche wieder mit.
 
 Zwei Modi stehen zur Wahl:
 
@@ -17,7 +19,7 @@ Zwei Modi stehen zur Wahl:
 
 Einmal manuell festgelegte Parameter werden pro Patient gespeichert, damit alle Untersuchungen desselben Patienten konsistent geschnitten werden, ansonsten wären die späteren Vergleiche über die Zeit hinweg nicht sauber möglich.
 
-Der isolierte Finger wird am Ende zusätzlich ausgerichtet: Fingerachse exakt auf der Z-Achse, Schnittebene bei Z=0, Zwischenfingerfalte in Richtung der X-Achse. Sehr wichtig für spätere Funktionen wie das Volumenmessen oder den 3D Genesungsverlauf
+Der isolierte Finger wird am Ende zusätzlich ausgerichtet: Fingerachse exakt auf der Z-Achse, trennende Schnittebene bei Z=0 (eine Verlängerung im Zylinder hängt darunter), Zwischenfingerfalte in Richtung der X-Achse. Sehr wichtig für spätere Funktionen wie das Volumenmessen oder den 3D Genesungsverlauf
 
 ### Bereich einzeichnen
 

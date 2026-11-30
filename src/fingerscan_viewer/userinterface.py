@@ -55,11 +55,10 @@ from logik.messungen import (
     flaeche_oberhalb_falte,
     volumen_gesamtes_mesh)
 from ui_unterklassen.hauptmenue.farbauswahl_widget import FarbAuswahlWidget
-from logik.isolate_finger import (
+from logik.isolate_finger import isolate_finger, berechne_schnitt
+from logik.scan_laden_speichern import (
     rendere_teile,
     load_teilmeshe_mit_textur,
-    isolate_finger,
-    berechne_schnitt,
     lade_isolate_finger_parameter,
     speichere_isolate_finger_parameter)
 from logik.draw_area_on_scan import (
@@ -1592,19 +1591,31 @@ class HauptFenster(UI_Aufbau_Mixin, QMainWindow):
         #Der Kantengraph kommt fertig aus der Pipeline, Achse und Ebene neu zu
         #rechnen kostet damit nur wenige Millisekunden, das darf am Regler haengen.
         try:
-            ebenen_punkt, normale, anzahl = berechne_schnitt(**self.ebenen_kontext, **werte)
+            schnitt = berechne_schnitt(**self.ebenen_kontext, **werte)
         except ValueError as e:
             #Zu wenige Punkte fuer die PCA, im Regler-Callback lieber melden als abstuerzen
             self.hinweis_label.setText(f"Fehler: {e}")
             print(f"Cutting plane could not be computed: {e}")
             return
-        self.label_pca_radius.setText(f"Achsen-Radius: {werte['pca_radius']:.0f} mm ({anzahl} Punkte)")
+        self.label_pca_radius.setText(
+            f"Achsen-Radius: {werte['pca_radius']:.0f} mm ({schnitt['pca_punkte']} Punkte)")
 
+        punkt, normale, tiefe = schnitt["punkt"], schnitt["normale"], schnitt["tiefe"]
         groesse = self.ebenen_kontext["hand"].length * k.ISOLIEREN_EBENE_ANTEIL
-        #Fester Name, dann ersetzt die neue Ebene die alte
+        #Feste Namen, dann ersetzt die neue Vorschau die alte
         self.plotter.add_mesh(
-            p_v.Plane(center=ebenen_punkt, direction=normale, i_size=groesse, j_size=groesse),
+            p_v.Plane(center=punkt, direction=normale, i_size=groesse, j_size=groesse),
             color="darkcyan", opacity=0.4, pickable=False, name="isolieren_ebene", render=False)
+        if tiefe > 0:
+            #Verlaengerung unter die Trennebene, unten zu, damit man sieht, wo Schluss ist
+            self.label_abstand.setText(f"Abstand über der Falte: {werte['schnitt_abstand']:.0f} mm, "
+                                       f"Zylinder r = {schnitt['radius']:.1f} mm")
+            self.plotter.add_mesh(
+                p_v.Cylinder(center=punkt - normale * tiefe / 2, direction=normale,
+                             radius=schnitt["radius"], height=tiefe, capping=True),
+                color="darkorange", opacity=0.4, pickable=False, name="isolieren_zylinder", render=False)
+        else:
+            self.plotter.remove_actor("isolieren_zylinder", reset_camera=False, render=False)
         self.plotter.render()
 
     def ebene_bestaetigen_klick(self):

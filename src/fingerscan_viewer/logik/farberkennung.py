@@ -168,7 +168,7 @@ def _teil_abstaende(pv_mesh, tex, ziel_rgb: np.ndarray, nur_ein_texel: bool = Fa
         return kleinster_farbabstand(bild, x, y, ziel_rgb, spreizung)
 
     # Vertex-Farben: der Loader fuellt point_data["RGB"], wenn das OBJ keine
-    # Textur mitbringt (isolate_finger.py). Frueher wurden solche Teile
+    # Textur mitbringt (scan_laden_speichern.py). Frueher wurden solche Teile
     # stumm uebersprungen - isolierte Finger lieferten dadurch immer
     # "keine Markierung gefunden".
     if "RGB" in pv_mesh.point_data:
