@@ -68,7 +68,7 @@ Vernwendung (Oder einfach das erstelle Icon anklicken)
 Das Skript legt eine eigene virtuelle Umgebung an, installiert alle Pakete in exakt den getesteten Versionen aus `requirements.txt` und richtet ein Desktop-Icon ein. Läuft auf Fedora und Ubuntu.
 
 
-Scan-Ordner lassen sich per Drag-and-Drop reinziehen oder über den eingebauten Ordner-Browser links unten öffnen.
+Nach dem Start wird zuerst ein Patient ausgewählt, danach zeigt die Software nur noch ihn. Seine Untersuchungen stehen als Zeitleiste unten im Fenster, neue Untersuchungen kommen über "Neue Untersuchung" oder per Drag-and-Drop des Scan-Ordners auf den Viewer dazu.
 
 ## Installation und Verwendung Windows und MacOS
 

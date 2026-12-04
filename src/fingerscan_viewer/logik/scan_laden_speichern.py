@@ -2,6 +2,8 @@
 #Kam frueher aus isolate_finger.py, wird aber auch von der Oberflaeche und
 #den Debug-Skripten gebraucht, die mit dem Isolieren nichts zu tun haben.
 
+import shutil
+
 import numpy as np
 import pyvista as p_v
 import trimesh
@@ -9,6 +11,7 @@ from pathlib import Path
 from PIL import Image
 
 import konstanten as k
+from logik.patientenordner import freier_scan_ordner, name_vorschlag, scan_info_schreiben
 
 
 # ---------- Laden und Anzeigen ----------
@@ -83,23 +86,11 @@ def rendere_teile(plotter, teile: list) -> None:
 
 # ---------- Speichern ----------
 
-def speichere_isolierten_finger(scan_ordner_pfad: str, texture_teile_isoliert: list,
-                                ersetzen_erlaubt=None) -> Path | None:
-    # Je Scan gibt es hoechstens einen isolierten Finger. Liegt schon einer da,
-    # entscheidet ersetzen_erlaubt(ziel_ordner): True = der Aufrufer hat den
-    # alten weggeraeumt, neu speichern. False = alten behalten, dann wird hier
-    # nichts geschrieben und None zurueckgegeben.
+def speichere_isolierten_finger(scan_ordner_pfad: str, texture_teile_isoliert: list) -> Path:
+    # Jeder isolierte Finger bekommt einen eigenen Ordner, auch wenn es aus
+    # diesem Scan schon einen gibt (z.B. ein anderer Digitus). Name und
+    # Herkunft stehen in der scan.json, den Namen gibt danach der Nutzer.
     scan_ordner = Path(scan_ordner_pfad)
-    isolierte_scans_ordner = scan_ordner.parent.parent / "isolierte_scans"
-    isolierte_scans_ordner.mkdir(exist_ok=True)
-
-    ziel_name = scan_ordner.name + "_isoliert"
-    ziel_ordner = isolierte_scans_ordner / ziel_name
-    if ziel_ordner.exists() and ersetzen_erlaubt is not None and not ersetzen_erlaubt(ziel_ordner):
-        print(f"Isolated finger {ziel_name} already exists and is kept, the new one is not saved")
-        return None
-    ziel_ordner.mkdir(exist_ok=True)
-    save_path = ziel_ordner / f"{ziel_name}.obj"
 
     geometrien = {}
     for i, (pv_mesh, tex) in enumerate(texture_teile_isoliert):
@@ -124,7 +115,17 @@ def speichere_isolierten_finger(scan_ordner_pfad: str, texture_teile_isoliert: l
     if not geometrien:
         raise ValueError("Keine gueltigen texturierten Teile zum Speichern gefunden.")
 
-    trimesh.Scene(geometrien).export(str(save_path))
+    # Erst anlegen, wenn es etwas zu speichern gibt
+    ziel_ordner = freier_scan_ordner(scan_ordner, "isoliert")
+    ziel_ordner.mkdir(parents=True)
+    try:
+        save_path = ziel_ordner / f"{ziel_ordner.name}.obj"
+        trimesh.Scene(geometrien).export(str(save_path))
+        scan_info_schreiben(ziel_ordner, "isoliert", scan_ordner, name_vorschlag(ziel_ordner, "isoliert"))
+    except Exception:
+        # Ein halber Ordner wuerde als kaputter Scan in der Zeitleiste stehen
+        shutil.rmtree(ziel_ordner, ignore_errors=True)
+        raise
     print(f"Isolierter Finger ({len(geometrien)} Materialien) gespeichert unter: {save_path}")
     return ziel_ordner
 

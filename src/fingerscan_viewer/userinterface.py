@@ -1,28 +1,22 @@
 
 import shutil
-import json
 import time
 import pyvista as p_v
 import vtk
 import numpy as np
 from pathlib import Path
-from collections import defaultdict
 
 from PySide6.QtWidgets import (
     QMainWindow, 
     QApplication, 
     QLabel,
     QVBoxLayout, 
-    QWidget, 
-    QHBoxLayout,
-    QGridLayout,
     QPushButton, 
     QDialog,
     QFileDialog,
     QInputDialog,
     QMessageBox,
-    QMenu,
-    QToolButton,
+    QStackedWidget,
     QTableWidget,
     QTableWidgetItem,
     QHeaderView)
@@ -70,23 +64,44 @@ from logik.draw_area_on_scan import (
 from logik.vermessung_speichern import (
     baue_zahl_fuer_messung,
     speichere_vermessung,
-    schreibe_ergebnis_liste,
-    vermessungs_ordner)
+    schreibe_ergebnis_liste)
 from logik.heatmap3D import (
     bereiche_in_markierung,
     speichere_genesungsverlauf,
-    finde_markierte_scans,
     lade_markierung,
     finde_nagel_normale,
     rotationsmatrix_um_z_fuer_nagel_ausrichtung,
-    isolierte_scan_name_aus_markierung,
     farb_prioritaet)
 from logik.heatmap2D import heatmap_main
-from ui_unterklassen.patientenverwaltung.untersuchungs_dialog import (
-    UntersuchungDialog,
-    op_bezug)
-from ui_unterklassen.patientenverwaltung.blase import IconBlase
+from logik.patientenordner import (
+    untersuchungen_sammeln,
+    untersuchung_meta,
+    untersuchung_text,
+    meta_ordner,
+    scan_info,
+    scan_info_aendern,
+    scan_typ,
+    scan_finden,
+    nachkommen,
+    isolierter_vorfahr,
+    markierte_scans,
+    vom_isolierten_finger,
+    obj_datei,
+    meta_schreiben,
+    nummer_pruefen,
+    naechste_nummer,
+    ordner_name_pruefen,
+    scan_name_pruefen,
+    scan_dateien_sammeln,
+    scan_dateien_pruefen,
+    scan_importieren,
+    patient_anlegen,
+    patient_signatur,
+    papierkorb_ziel)
+from ui_unterklassen.patientenverwaltung.untersuchungs_dialog import UntersuchungDialog
 from ui_unterklassen.patientenverwaltung.loesch_dialog import LoeschDialog
+from ui_unterklassen.patientenverwaltung.scan_name_dialog import ScanNameDialog
+from ui_unterklassen.patientenverwaltung.heatmap_dialog import HeatmapDialog
 from ui_unterklassen.hauptmenue.oberflaeche import UI_Aufbau_Mixin
 from ui_unterklassen.titelbildschirm.titel_bildschirm import TitelBildschirm
 from ui_unterklassen.hilfe.anleitungfenster import AnleitungFenster
@@ -94,15 +109,9 @@ from ui_unterklassen.terminal.terminal_fenster import TerminalFenster
 from ui_unterklassen.hauptmenue.root_ordner_dialog import root_ordner_waehlen
 from ui_unterklassen.hauptmenue.hintergrund_arbeit import Arbeiter, HauptthreadAufruf, PlotterVertreter
 from ui_unterklassen.hauptmenue.ladeanzeige import Ladeanzeige
+from theme import QSS, knopf_groessen_qss
 import konstanten as k
 
-
-def zeit_text(meta):
-    """'6 Wochen', '1 Monat' - oder None, wenn keine Angabe."""
-    if not meta or "wert" not in meta or meta.get("einheit") not in k.ZEIT_EINHEITEN:
-        return None
-    einzahl, mehrzahl, _ = k.ZEIT_EINHEITEN[meta["einheit"]]
-    return f"{meta['wert']} {einzahl if meta['wert'] == 1 else mehrzahl}"
 
 class HauptFenster(UI_Aufbau_Mixin, QMainWindow):
     def __init__(self):
@@ -119,6 +128,15 @@ class HauptFenster(UI_Aufbau_Mixin, QMainWindow):
         self.root_ordner = self.einstellungen.value(k.ROOT_ORDNER_SCHLUESSEL, "")
         self.knopf_groessen = self._knopf_groessen_lesen()
         self._seiten_widgets = []
+        # Schon fuer die Patientenauswahl, die Kacheln wachsen mit "nav"
+        QApplication.instance().setStyleSheet(QSS + knopf_groessen_qss(self.knopf_groessen))
+
+        # Der gewaehlte Patient. Solange einer offen ist, zeigt die Software
+        # nur ihn, andere erst nach 'Patient wechseln'.
+        self.patient_ordner = None
+        self._angezeigte_signatur = None
+        # Die eigentliche Oberflaeche, gebaut beim ersten gewaehlten Patienten
+        self.hauptansicht = None
 
         # aktueller_ordner, aktuelle_teile, aktuelles_hand_mesh und plotter
         # gehoeren jetzt dem aktiven Viewer, siehe Properties unten
@@ -131,6 +149,7 @@ class HauptFenster(UI_Aufbau_Mixin, QMainWindow):
         self.ebenen_kontext = None
         self.isolieren_phase = None
         self.genesungsverlauf_warteschlange = []
+        self.genesungsverlauf_digitus = None
         self.genesungsverlauf_index = 0
         self.genesungsverlauf_gewinner = {}
         self.genesungsverlauf_aktuell_rotiert = None
@@ -142,29 +161,24 @@ class HauptFenster(UI_Aufbau_Mixin, QMainWindow):
         self._arbeiter = None
         self._ladeanzeige = None
 
-        # Zuerst der Title Screen im selben Fenster. Die eigentliche Oberflaeche
-        # (mit dem teuren VTK-Viewer) entsteht erst bei "Software starten" -
-        # so ist das Fenster sofort da.
-        self.titel_bildschirm = TitelBildschirm(self.root_ordner)
+        # Zuerst der Title Screen im selben Fenster, darueber geht es zur
+        # Patientenauswahl. Die eigentliche Oberflaeche (mit dem teuren
+        # VTK-Viewer) entsteht erst beim ersten gewaehlten Patienten, so ist
+        # das Fenster sofort da. Beide liegen in einem Stapel, der Title
+        # Screen bleibt fuer 'Patient wechseln' erhalten.
+        self.titel_bildschirm = TitelBildschirm(self.root_ordner, self._skaliert)
         self.titel_bildschirm.software_starten.connect(self._software_starten)
         self.titel_bildschirm.root_ordner_bearbeiten.connect(self._titel_root_ordner)
-        self.setCentralWidget(self.titel_bildschirm)
+        self.titel_bildschirm.patient_gewaehlt.connect(self.patient_oeffnen)
+        self.titel_bildschirm.neuer_patient.connect(self.neuer_patient_klick)
+        self.bildschirme = QStackedWidget()
+        self.bildschirme.addWidget(self.titel_bildschirm)
+        self.setCentralWidget(self.bildschirme)
 
     # ---------- Title Screen ----------
 
     def _software_starten(self):
-        self.titel_bildschirm.zeige_laden()
-        QApplication.setOverrideCursor(QCursor(Qt.WaitCursor))
-        QApplication.processEvents()      # "Wird gestartet ..." sichtbar machen
-        # Nicht direkt aufbauen: das ersetzt den Title Screen, und der wuerde
-        # geloescht, waehrend sein eigener Knopf-Klick noch laeuft
-        QTimer.singleShot(0, self._software_aufbauen_mit_cursor)
-
-    def _software_aufbauen_mit_cursor(self):
-        try:
-            self._software_aufbauen()
-        finally:
-            QApplication.restoreOverrideCursor()
+        self._patientenauswahl_zeigen()
 
     def _titel_root_ordner(self):
         ergebnis = root_ordner_waehlen(self, self.root_ordner)
@@ -173,8 +187,7 @@ class HauptFenster(UI_Aufbau_Mixin, QMainWindow):
         pfad = ergebnis["pfad"]
         self.root_ordner = pfad
         self.einstellungen.setValue(k.ROOT_ORDNER_SCHLUESSEL, pfad)
-        # Kein _root_ordner_anwenden(): die Nav-Spalte gibt es noch nicht, sie
-        # wird beim Start ohnehin aus self.root_ordner gebaut
+        # Die Patientenauswahl liest den Root-Ordner bei jedem Anzeigen neu
         self.titel_bildschirm.setze_root_ordner(pfad)
 
     # ---------- Aktiver Viewer ----------
@@ -277,7 +290,9 @@ class HauptFenster(UI_Aufbau_Mixin, QMainWindow):
                 self.hinweis_label.setText(
                     f"Viewer {nummer} von {len(raster.kacheln)} gewählt, noch kein Scan geladen")
             print(f"Viewer {nummer} of {len(raster.kacheln)} selected")
-        self._patienten_beobachten()
+        # Die Zeitleiste zeigt, was im aktiven Viewer geladen ist
+        if getattr(self, "zeitleiste", None) is not None:
+            self.zeitleiste.markiere_geladen(kachel.ordner)
         # Die neuen Kachel-Groessen stehen sonst erst nach dem naechsten
         # Event-Durchlauf fest, die Overlay-Knoepfe saessen dann daneben
         raster.layout().activate()
@@ -316,26 +331,60 @@ class HauptFenster(UI_Aufbau_Mixin, QMainWindow):
     # ---------- Drag & Drop / Laden / Einstellungen ----------
 
     def dragEnterEvent(self, event):
-        if event.mimeData().hasUrls():
+        if event.mimeData().hasUrls() and self.patient_ordner is not None:
             event.acceptProposedAction()
 
     def dropEvent(self, event):
-        urls = event.mimeData().urls()
-        if not urls:
+        # Drei Faelle, je nachdem woher der Ordner kommt:
+        # vom gewaehlten Patienten: in den Viewer laden, wie bisher.
+        # von einem anderen Patienten im Root: ablehnen, es ist immer nur
+        # ein Patient offen.
+        # von ausserhalb des Root: als neuen Scan dieses Patienten uebernehmen.
+        pfade = [Path(url.toLocalFile()) for url in event.mimeData().urls() if url.isLocalFile()]
+        if not pfade or self.patient_ordner is None:
             return
+        ziel = self.viewer_raster.kachel_an(self.mapToGlobal(event.position().toPoint()))
+        erster = pfade[0].resolve()
+        patient = self.patient_ordner.resolve()
+        root = Path(self.root_ordner).resolve()
+
+        if erster == patient or patient in erster.parents:
+            if not self._ziel_viewer_waehlen(ziel):
+                return
+            # Immer der Ordner, auch wenn eine einzelne Datei gezogen wurde. Alles
+            # danach (Isolieren, Speichern ...) rechnet mit einem Scan-Ordner.
+            ordner = pfade[0].parent if pfade[0].is_file() else pfade[0]
+            self.aktueller_ordner = ordner
+            self.lade_und_zeige(ordner)
+            return
+
+        if erster == root or root in erster.parents:
+            teile = erster.relative_to(root).parts
+            anderer = teile[0] if teile else root.name
+            self.hinweis_label.setText(
+                f"'{erster.name}' gehört zu {anderer}, offen ist {patient.name}. "
+                "Andere Patienten erst über 'Patient wechseln' öffnen.")
+            print(f"Dropped folder belongs to {anderer}, not to the open patient, refused")
+            return
+
+        # Erst nach dem Drop fragen: ein Dialog mitten im dropEvent haelt auf
+        # manchen Systemen den Dateimanager fest, bis er zu ist
+        QTimer.singleShot(0, lambda: self._nach_drop_importieren(pfade, ziel))
+
+    def _nach_drop_importieren(self, pfade, ziel):
+        neu = self._scan_importieren(scan_dateien_sammeln(pfade))
+        # Gleich anzeigen, aber nur im Hauptmenue, mitten im Isolieren oder
+        # Zeichnen wuerde das den Arbeitsschritt zerschiessen
+        if neu is not None and self._im_hauptmenue() and self._ziel_viewer_waehlen(ziel):
+            self.aktueller_ordner = neu
+            self.lade_und_zeige(neu)
+
+    def _ziel_viewer_waehlen(self, ziel):
         # In den Viewer, auf den der Scan fallen gelassen wurde. Darf gerade
         # nicht gewechselt werden, nicht stattdessen den aktiven ueberschreiben
-        ziel = self.viewer_raster.kachel_an(self.mapToGlobal(event.position().toPoint()))
         if ziel is not None and ziel is not self.viewer_raster.aktiv:
             self.viewer_raster.waehle(ziel)
-            if self.viewer_raster.aktiv is not ziel:
-                return
-        pfad = Path(urls[0].toLocalFile())
-        ordner = pfad.parent if pfad.is_file() else pfad
-        # Immer der Ordner, auch wenn eine einzelne Datei gezogen wurde. Alles
-        # danach (Isolieren, Speichern ...) rechnet mit einem Scan-Ordner.
-        self.aktueller_ordner = ordner
-        self.lade_und_zeige(ordner)
+        return ziel is None or self.viewer_raster.aktiv is ziel
 
     def _rendere_teile(self, teile: list) -> None:
         # Gemeinsame Funktion, damit die Screenshots der
@@ -343,8 +392,6 @@ class HauptFenster(UI_Aufbau_Mixin, QMainWindow):
         rendere_teile(self.plotter, teile)
 
     def lade_und_zeige(self, pfad: Path):
-        # Patient des geladenen Scans mitbeobachten
-        self._patienten_beobachten()
         self.plotter.clear()
         teile = load_teilmeshe_mit_textur(pfad)
 
@@ -357,14 +404,16 @@ class HauptFenster(UI_Aufbau_Mixin, QMainWindow):
             self.aktuelles_hand_mesh = None
             self.hinweis_label.setText(
                 f"In '{Path(pfad).name}' liegt kein Scan (.obj). Bitte direkt den Ordner "
-                "eines Scans hineinziehen oder über die Navigationsspalte laden.")
+                "eines Scans hineinziehen oder unten in der Zeitleiste wählen.")
             print(f"No valid meshes found in {pfad}, viewer cleared")
+            self.zeitleiste.markiere_geladen(None)
             return
 
         self.aktuelle_teile = teile
         self.aktuelles_hand_mesh = p_v.merge([teil for teil, tex in teile])
 
         self._rendere_teile(teile)
+        self.zeitleiste.markiere_geladen(pfad)
 
     def zeige_basis_mesh_neu(self):
         self.plotter.clear()
@@ -383,13 +432,18 @@ class HauptFenster(UI_Aufbau_Mixin, QMainWindow):
         self.vermessungen.clear()
         for button in (self.overlay_buttons):
             button.setVisible(False)
-        self.lade_und_zeige(Path(self.aktueller_ordner))
+        # Direkt nach dem Oeffnen eines Patienten ist noch kein Scan geladen
+        if self.aktueller_ordner is not None:
+            self.lade_und_zeige(Path(self.aktueller_ordner))
+        else:
+            self.plotter.clear()
         self.plotter.disable_picking()
         self._isolieren_zuruecksetzen()
         self._pipette_aktiv = False
         self.plotter.interactor.removeEventFilter(self)
         self.plotter.interactor.unsetCursor()
-        self.hinweis_label.setText("Hauptmenü: Bitte einen Scan laden, eine Funktion wählen oder einen neuen Patienten anlegen.")
+        self.hinweis_label.setText(
+            f"{self.patient_ordner.name}: Scan unten in der Zeitleiste wählen, dann links eine Funktion.")
         print("Main Menu loaded succesfully")
 
     def einstellungen_oeffnen(self):
@@ -403,9 +457,10 @@ class HauptFenster(UI_Aufbau_Mixin, QMainWindow):
                                            k.KNOPF_GROESSEN_GEKOPPELT_SCHLUESSEL, False, type=bool))
         if ergebnis is None:
             return
+        root_geaendert = ergebnis["pfad"] != self.root_ordner
         self.root_ordner = ergebnis["pfad"]
         self.einstellungen.setValue(k.ROOT_ORDNER_SCHLUESSEL, ergebnis["pfad"])
-        self._root_ordner_anwenden()
+        self.titel_bildschirm.setze_root_ordner(ergebnis["pfad"])
         # Den Modus immer speichern, die Knopfgroessen haengen auch daran.
         # Wird die Anzahl gerade abgelehnt (Arbeitsschritt laeuft), bleiben
         # die Viewer bis zum naechsten Mal offen, beim Neustart wird dann
@@ -420,124 +475,118 @@ class HauptFenster(UI_Aufbau_Mixin, QMainWindow):
             self._knopf_groessen_anwenden()
             print(f"Button sizes changed: {self.knopf_groessen}")
         print("settings loaded succesfully.")
-
-    def _root_ordner_anwenden(self):
-        if not self.root_ordner or not Path(self.root_ordner).is_dir():
-            return
-        self.baum_neu_aufbauen()
-
-
-    def _scan_analysieren(self, scan_name):
-        # Vermessen wird auf einem beliebigen Scan (original, isoliert,
-        # markiert) - die Herkunft kommt ins Label, damit sich zwei
-        # Vermessungen derselben Untersuchung nicht ueberschreiben.
-        if scan_name.endswith("_vermessen"):
-            basis, herkunft = self._scan_analysieren(scan_name[:-len("_vermessen")])
-            return basis, f"vermessen – {herkunft}"
-        if scan_name.endswith("_isoliert_marked"):
-            return scan_name[:-len("_isoliert_marked")], "markiert (vom isolierten)"
-        if scan_name.endswith("_marked"):
-            return scan_name[:-len("_marked")], "markiert (vom Original)"
-        if scan_name.endswith("_isoliert"):
-            return scan_name[:-len("_isoliert")], "isoliert"
-        return scan_name, "original"
-
-    def baum_neu_aufbauen(self):
-        #Baut die Navigations-Spalte: Patienten als Avatar-Knoepfe,
-        #darunter aufklappbar die Untersuchungen, darunter die Typ-Piktogramme.
-        # Alte Patienten-Widgets entfernen
-        while self.nav_layout.count() > 0:
-            item = self.nav_layout.takeAt(0)
-            if item.widget():
-                item.widget().deleteLater()
-
-        # Die Knoepfe, an denen eine offene Blase haengt, werden gleich geloescht
-        if self._blase is not None:
-            self._blase.close()
-        self._offener_patient = None
-        self._offener_patient_name = None
-        self._patient_aufklapp_widgets = {}
-        self._angezeigte_signaturen = {}
-
-        if not self.root_ordner or not Path(self.root_ordner).is_dir():
-            print("Navigationcolumn did not load, path is not a directory or path not found.")
-            return
-
-        root = Path(self.root_ordner)
-        for patient_ordner in sorted(p for p in root.iterdir() if p.is_dir()):
-            # Der Papierkorb liegt neben den Patienten und ist kein, wird ignoreiert könnte aber vom User extern abgefragt werden.
-            if patient_ordner.name == k.PAPIERKORB_ORDNER:
-                continue
-            # Stand merken, den die Spalte ab jetzt anzeigt, dagegen prueft
-            # der Waechter. Fuer alle Patienten, nicht nur die beobachteten:
-            # wer spaeter aufgeklappt wird, braucht den Vergleich auch.
-            self._angezeigte_signaturen[patient_ordner.resolve()] = self._patient_signatur(patient_ordner)
-            struktur = self._untersuchungen_sammeln(patient_ordner)
-            
-            if not struktur and not any((patient_ordner / t).is_dir() for t in k.TYP_ORDNER):
-                continue
-            self._patient_block_bauen(patient_ordner, struktur)
-
-        self._neuer_patient_knopf_bauen()
-        self._patienten_beobachten()
-        print("Navigationcolumn loaded succesfully. ")
+        if root_geaendert:
+            # Der offene Patient gehoert zum alten Root, also neu waehlen.
+            # Mitten in einem Arbeitsschritt erst, wenn der fertig ist.
+            if self._im_hauptmenue():
+                print("Root folder changed, back to the patient selection")
+                self._patient_schliessen()
+                self._patientenauswahl_zeigen()
+            else:
+                self.hinweis_label.setText(
+                    "Der neue Root-Ordner gilt ab dem nächsten 'Patient wechseln'.")
+                print("Root folder changed during a work step, it applies from the next patient change")
 
 
-    # ---------- Nav-Spalte aktuell halten ----------
+    # ---------- Patient waehlen und wechseln ----------
 
-    def _nav_aktualisieren(self):
-        #neu aufbauen die navsplte, und den aktuellen pat und scrollstelle etc gleich lassen
-        # Eine offene Icon-Blase wird bewusst nicht wieder aufgemacht, sie
-        # wuerde sonst nach jedem Speichern unvermittelt aufploppen.
-        patient = self._offener_patient_name
-        scroll = self.nav_spalte.verticalScrollBar().value()
+    def _patientenauswahl_zeigen(self):
+        self.titel_bildschirm.zeige_patienten(self.root_ordner)
+        self.bildschirme.setCurrentWidget(self.titel_bildschirm)
+        self.setWindowTitle("Fingerscan-Viewer")
 
-        self.baum_neu_aufbauen()
-        if patient in self._patient_aufklapp_widgets:
-            self._patient_toggle(self._patient_aufklapp_widgets[patient])
-        # Das Layout steht erst nach dem nächsten Event-Durchlauf
-        QTimer.singleShot(0, lambda: self.nav_spalte.verticalScrollBar().setValue(scroll))
+    def patient_oeffnen(self, patient_ordner):
+        neu_gebaut = self.hauptansicht is None
+        if neu_gebaut:
+            # Beim ersten Patienten die eigentliche Oberflaeche bauen, das
+            # dauert kurz
+            QApplication.setOverrideCursor(QCursor(Qt.WaitCursor))
+            try:
+                self._software_aufbauen()
+            finally:
+                QApplication.restoreOverrideCursor()
 
-    def _patient_signatur(self, patient_ordner):
-        #Alles, was die Nav-Spalte von einem Patienten anzeigt. ändert
-        #sich das, muss neu gebaut werden
-        struktur = self._untersuchungen_sammeln(patient_ordner) if patient_ordner.is_dir() else {}
-        return (
-            tuple((basis, tuple(sorted(typen.items())), tuple(sorted(self._untersuchung_meta(typen).items())))
-                  for basis, typen in struktur.items()),
-            self._neuester_genesungsverlauf(patient_ordner),
-            (patient_ordner / "heatmap" / "Genesungsverlauf.png").is_file(),
-        )
-
-    def _beobachtete_patienten(self):
-        #Der aufgeklappte Patient und der Patient des geladenen Scans.
-        if not self.root_ordner or not Path(self.root_ordner).is_dir():
-            return set()
-        root = Path(self.root_ordner).resolve()
-        patienten = set()
-        if self._offener_patient_name:
-            patienten.add(root / self._offener_patient_name)
-        # Die Patienten aller Viewer, nicht nur des aktiven
+        self.patient_ordner = Path(patient_ordner)
+        # Vom vorherigen Patienten darf in keinem Viewer mehr etwas zu sehen sein
         for kachel in self.viewer_raster.kacheln:
-            if kachel.ordner is None:
-                continue
-            for vorfahr in Path(kachel.ordner).resolve().parents:
-                if vorfahr.parent == root:
-                    patienten.add(vorfahr)
-                    break
-        return patienten
+            kachel.leeren()
+        self._patient_kopf_setzen()
+        self.setWindowTitle(f"Fingerscan-Viewer · {self.patient_ordner.name}")
+        self._zeitleiste_aktualisieren()
+        self.lade_main_menu()
+        self.bildschirme.setCurrentWidget(self.hauptansicht)
+        if neu_gebaut:
+            # Die Hoehe der Leiste laesst sich erst setzen, wenn der Splitter
+            # seine echte Groesse hat
+            QTimer.singleShot(0, self._leisten_hoehe_setzen)
+        # Erst jetzt: vorher gibt es keinen Patienten, zu dem etwas fallen koennte
+        self.setAcceptDrops(True)
+        print(f"Patient {self.patient_ordner.name} opened")
+
+    def patient_wechseln_klick(self):
+        # Nur im Hauptmenue, wie beim Viewer wechseln. Ein halber
+        # Arbeitsschritt gehoert zum offenen Patienten.
+        if not self._im_hauptmenue():
+            self.hinweis_label.setText(
+                "Patient wechseln geht nur im Hauptmenü. Erst den aktuellen Arbeitsschritt "
+                "abschließen oder 'Zurück zum Hauptmenü'.")
+            print("Changing the patient is only possible in the main menu, finish or cancel the current step first")
+            return
+        print(f"Patient {self.patient_ordner.name} closed")
+        self._patient_schliessen()
+        self._patientenauswahl_zeigen()
+
+    def _patient_schliessen(self):
+        # Vom alten Patienten soll nichts offen bleiben, auch kein
+        # Nebenfenster mit seiner Heatmap oder Ergebnisliste
+        if getattr(self, "_aktuelles_neben_fenster", None) is not None:
+            self._aktuelles_neben_fenster.close()
+        for kachel in self.viewer_raster.kacheln:
+            kachel.leeren()
+        self.patient_ordner = None
+        self._zeitleiste_aktualisieren()
+        self.setAcceptDrops(False)
+
+    def neuer_patient_klick(self):
+        root = Path(self.root_ordner)
+        name = ""
+        while True:
+            name, ok = QInputDialog.getText(self, "Neuer Patient", "Name des Patienten:", text=name)
+            if not ok:
+                return
+            name = name.strip()
+            fehler = ordner_name_pruefen(root, name)
+            if fehler is None:
+                break
+            QMessageBox.warning(self, "Neuer Patient", fehler)
+
+        try:
+            patient = patient_anlegen(root, name)
+        except OSError as e:
+            QMessageBox.warning(self, "Neuer Patient", f"Ordner konnte nicht angelegt werden:\n{e}")
+            print(f"create patient failed, directory could not be created:\n{e}")
+            return
+        print("Patient created succesfully")
+        # Wer einen Patienten anlegt, will gleich seinen ersten Scan ablegen
+        self.patient_oeffnen(patient)
+        self.hinweis_label.setText(f"Patient '{name}' angelegt, jetzt den ersten Scan hinzufügen.")
+
+    # ---------- Zeitleiste aktuell halten ----------
+
+    def _zeitleiste_aktualisieren(self):
+        # Neu bauen und merken, welchen Stand sie zeigt, dagegen prueft der Waechter
+        self.zeitleiste.zeige_patient(self.patient_ordner)
+        self._angezeigte_signatur = patient_signatur(self.patient_ordner) if self.patient_ordner else None
+        self._patienten_beobachten()
 
     def _patienten_beobachten(self):
-        #Wächter auf die aktuell relevanten Patienten umstellen.
-        
+        #Waechter auf den gewaehlten Patienten und seine Unterordner stellen,
+        #ohne Patienten auf gar nichts
         if not hasattr(self, "_patient_waechter"):
             return
-        patienten = self._beobachtete_patienten()
-
         pfade = set()
-        for patient in patienten:
-            if not patient.is_dir():
-                continue
+        patient = self.patient_ordner
+        if patient is not None and patient.is_dir():
             pfade.add(str(patient))
             for typ in (d for d in patient.iterdir() if d.is_dir()):
                 pfade.add(str(typ))
@@ -548,594 +597,202 @@ class HauptFenster(UI_Aufbau_Mixin, QMainWindow):
             self._patient_waechter.removePaths(list(bisher - pfade))
         if pfade - bisher:
             self._patient_waechter.addPaths(list(pfade - bisher))
-        
 
     def _patienten_pruefen(self):
-        #Weicht die Platte von dem ab, was die Nav-Spalte zeigt?
-        geaendert = any(self._patient_signatur(p) != self._angezeigte_signaturen.get(p)
-                        for p in self._beobachtete_patienten())
-        if geaendert:
-            self._nav_aktualisieren()      # baut neu und beobachtet dabei neu
+        #Weicht die Platte von dem ab, was die Zeitleiste zeigt?
+        if self.patient_ordner is None:
+            return
+        if patient_signatur(self.patient_ordner) != self._angezeigte_signatur:
+            self._zeitleiste_aktualisieren()      # baut neu und beobachtet dabei neu
         else:
-            # Nichts Sichtbares neu - aber evtl. neue Unterordner, die ab
+            # Nichts Sichtbares neu, aber evtl. neue Unterordner, die ab
             # jetzt mitbeobachtet werden muessen
             self._patienten_beobachten()
 
-    def _neuer_patient_knopf_bauen(self):
-        #'''+'-Knopf am Ende der Patientenliste, gleiche Groesse und Flucht
-        # wie die Patienten-Avatare darueber.'''
-        knopf = QToolButton()
-        knopf.setObjectName("patient_knopf")
-        knopf.setToolButtonStyle(Qt.ToolButtonTextUnderIcon)
-        knopf.setFixedSize(self._nav_breite(), self._nav_breite())
-        knopf.setIconSize(QSize(self._patient_icon(), self._patient_icon()))
-        knopf.setIcon(QIcon(str(k.ICON_ORDNER / "add_patient.svg")))
-        knopf.setText("Neu")
-        knopf.setToolTip("Neuen Patienten anlegen")
-        knopf.clicked.connect(self.neuer_patient_klick)
-
-        zeile = QWidget()
-        z_layout = QHBoxLayout(zeile)
-        z_layout.setContentsMargins(0, 0, 0, 0)
-        z_layout.setSpacing(0)
-        # Platz der Patienten-Piktogramme freihalten -> buendig mit den Avataren
-        z_layout.addSpacing(self._pikto_groesse() + k.NAV_ABSTAND)
-        z_layout.addWidget(knopf)
-        self.nav_layout.addWidget(zeile, alignment=Qt.AlignLeft)
-
-    def neuer_patient_klick(self):
-        root = Path(self.root_ordner)
-        name = ""
-        while True:
-            name, ok = QInputDialog.getText(self, "Neuer Patient", "Name des Patienten:", text=name)
-            if not ok:
-                return
-            name = name.strip()
-            fehler = self._ordner_name_pruefen(root, name)
-            if fehler is None:
-                break
-            QMessageBox.warning(self, "Neuer Patient", fehler)
-
-        patient_ordner = root / name
-        try:
-            patient_ordner.mkdir()
-            # Die Scan-Typ-Ordner gleich mit anlegen: daran erkennt die
-            # Nav-Spalte einen Patientenordner, auch solange er leer ist.
-            for typ in k.TYP_ORDNER:
-                (patient_ordner / typ).mkdir()
-        except OSError as e:
-            QMessageBox.warning(self, "Neuer Patient", f"Ordner konnte nicht angelegt werden:\n{e}")
-            print(f"create patient failed, directory could not be created:\n{e}")
-            return
-
-        self.baum_neu_aufbauen()
-        if name in self._patient_aufklapp_widgets:
-            self._patient_toggle(self._patient_aufklapp_widgets[name])
-        self.hinweis_label.setText(f"Patient '{name}' angelegt.")
-        print("Patient created succesfully")
-
-    @staticmethod
-    def _ordner_name_pruefen(eltern, name):
-        #Taugt 'name' als neuer Ordner in 'eltern'? Fehlermeldung als Text,
-        #oder None falls ja
-        if not name:
-            return "Bitte einen Namen eingeben."
-        if name in (".", ".."):
-            return f"'{name}' ist als Name nicht erlaubt."
-        if any(z in name for z in '/\\:*?"<>|'):
-            return 'Der Name darf keines dieser Zeichen enthalten:  / \\ : * ? " < > |'
-        # Gross/klein ignorieren - auf Windows waeren 'Pat1' und 'pat1'
-        # derselbe Ordner.
-        vorhanden = {p.name.lower() for p in eltern.iterdir()} if eltern.is_dir() else set()
-        if name.lower() in vorhanden:
-            return f"'{name}' gibt es hier bereits."
-        return None
-
     # ---------- Neuen Scan hinzufuegen ----------
 
-
-    def neuer_scan_klick(self, patient_ordner):
+    def neuer_scan_klick(self):
         dateien, _ = QFileDialog.getOpenFileNames(
-            self, f"Scan für {patient_ordner.name} hinzufügen, bitte .obj, .mtl und Texturbilder auswählen",
+            self, f"Scan für {self.patient_ordner.name} hinzufügen, bitte .obj, .mtl und Texturbilder auswählen",
             str(Path.home()),
             "Scan-Dateien (*.obj *.mtl *.png *.jpg *.jpeg);;Alle Dateien (*)")
         if not dateien:
             print("no data found while creating new scan")
             return
-        dateien = [Path(d) for d in dateien]
+        self._scan_importieren([Path(d) for d in dateien])
 
-        fehler = self._scan_dateien_pruefen(dateien)
+    def _scan_importieren(self, dateien):
+        # Gemeinsam fuer 'Neue Untersuchung' und Drag-and-Drop von ausserhalb.
+        # Gibt den neuen Scan-Ordner zurueck, None bei Abbruch oder Fehler.
+        patient = self.patient_ordner
+        fehler = scan_dateien_pruefen(dateien)
         if fehler:
             QMessageBox.warning(
                 self, "Scan unvollständig",
                 "Der Scan kann so nicht hinzugefügt werden:\n\n"
                 + "\n".join(f"•  {f}" for f in fehler))
-            print(f"Missing data in scan" + "\n".join(f"•  {f}" for f in fehler))
-            return
+            print("Missing data in scan\n" + "\n".join(f"•  {f}" for f in fehler))
+            return None
 
         # Nummer, Zeit nach OP und Ordnername abfragen
-        ziel_eltern = patient_ordner / "originale_scans"
+        ziel_eltern = patient / "originale_scans"
         dialog = UntersuchungDialog(
-            self, f"Neuer Scan für {patient_ordner.name}",
-            {"nummer": self._naechste_nummer(patient_ordner)},
-            lambda nummer, ordner: (self._nummer_pruefen(patient_ordner, nummer)
-                                    or self._ordner_name_pruefen(ziel_eltern, ordner)
-                                    or self._scan_name_pruefen(ordner)),
+            self, f"Neue Untersuchung für {patient.name}",
+            {"nummer": naechste_nummer(patient)},
+            lambda nummer, ordner: (nummer_pruefen(patient, nummer)
+                                    or ordner_name_pruefen(ziel_eltern, ordner)
+                                    or scan_name_pruefen(ordner)),
             ordnername="")
         if dialog.exec() != QDialog.Accepted:
-            print("Data while creating new scna was not accepted")
-            return
-        name = dialog.ordner()
+            print("Data while creating new scan was not accepted")
+            return None
 
-        ziel = ziel_eltern / name
         try:
-            ziel.mkdir(parents=True)
-            for d in dateien:
-                shutil.copy2(d, ziel / d.name)
-            self._meta_schreiben(ziel, dialog.meta())
-            print("New scan created succesfully")
+            ziel = scan_importieren(patient, dateien, dialog.ordner(), dialog.meta())
         except OSError as e:
-            # halb kopierten Ordner nicht liegen lassen , der wuerde sonst
-            # als kaputte Untersuchung in der Nav-Spalte auftauchen
-            shutil.rmtree(ziel, ignore_errors=True)
-            QMessageBox.warning(self, "Neuer Scan", f"Kopieren fehlgeschlagen:\n{e}")
+            QMessageBox.warning(self, "Neue Untersuchung", f"Kopieren fehlgeschlagen:\n{e}")
             print(f"Copying data for new scan failed {e}")
-            return
-
-        self._nav_aktualisieren()
-        self.hinweis_label.setText(f"Scan '{name}' zu {patient_ordner.name} hinzugefügt.")
-
-    @classmethod
-    def _scan_dateien_pruefen(cls, dateien):
-        
-        objs = [d for d in dateien if d.suffix.lower() == ".obj"]
-        mtls = [d for d in dateien if d.suffix.lower() == ".mtl"]
-        bilder = [d for d in dateien if d.suffix.lower() in k.BILD_ENDUNGEN]
-        fehler = []
-
-        if not objs:
-            fehler.append("Es fehlt die .obj-Datei (das 3D-Modell).")
-            print("no .obj file found")
-        elif len(objs) > 1:
-            fehler.append(f"Mehrere .obj-Dateien ausgewählt ({', '.join(d.name for d in objs)}) – bitte nur eine.")
-            print("too many .obj file, maximum 1")
-        if not mtls:
-            fehler.append("Es fehlt die .mtl-Datei (die Materialbeschreibung).")
-            print("no .mtl file found")
-        elif len(mtls) > 1:
-            fehler.append(f"Mehrere .mtl-Dateien ausgewählt ({', '.join(d.name for d in mtls)}) – bitte nur eine.")
-            print("too many .mtl files, maximum 1")
-        if not bilder:
-            fehler.append("Es fehlt mindestens ein Texturbild (.png oder .jpg).")
-            print("no texture found, please add at least 1")
-
-        # Passen die Dateien auch zusammen? Die .obj nennt ihre .mtl, die
-        # .mtl nennt ihre Bilder - fehlt eins davon, laedt der Scan ohne Textur.
-        if len(objs) == 1 and len(mtls) == 1:
-            erwartet = cls._verweise(objs[0], "mtllib")
-            if erwartet and mtls[0].name not in erwartet:
-                fehler.append(f"Die .obj erwartet '{', '.join(erwartet)}', ausgewählt ist aber '{mtls[0].name}'.")
-        if len(mtls) == 1 and bilder:
-            vorhanden = {b.name for b in bilder}
-            fehlend = [b for b in cls._verweise(mtls[0], "map_Kd") if b not in vorhanden]
-            if fehlend:
-                fehler.append(f"Die .mtl braucht noch diese Bilder: {', '.join(fehlend)}")
-
-        return fehler
-
-    @staticmethod
-    def _verweise(datei, schluessel):
-        #Dateinamen hinter 'schluessel' (mtllib / map_Kd), ohne Doppelte.
-        #Optionen wie '-s 1 1 1' vor dem Namen werden uebersprungen - der
-        #Name steht immer am Ende der Zeile.
-        namen = []
-        try:
-            with open(datei, encoding="utf-8", errors="replace") as f:
-                for zeile in f:
-                    teile = zeile.split()
-                    if len(teile) >= 2 and teile[0] == schluessel:
-                        name = Path(teile[-1].replace("\\", "/")).name
-                        if name not in namen:
-                            namen.append(name)
-        except OSError:
-            pass
-        return namen
-
-    @staticmethod
-    def _scan_name_pruefen(name):
-        # Diese Endungen liest _scan_analysieren als Scan-Typ - ein Original
-        # mit so einem Namen wuerde falsch einsortiert.
-        for endung in ("_isoliert", "_marked", "_vermessen", "_genesungsverlauf"):
-            if name.endswith(endung):
-                print("all filenames created by users cannot end with _isoliert, _marked, _vermessen or _genesungsverlauf")
-                return f"Der Name darf nicht auf '{endung}' enden das ist für bearbeitete Scans reserviert."
-        return None
-
-    def _untersuchungen_sammeln(self, patient_ordner):
-        #{untersuchung_basis: {typ_label: pfad}}, lexikografisch nach Basis."""
-        untersuchungen = defaultdict(dict)
-        for typ in k.TYP_ORDNER:
-            typ_pfad = patient_ordner / typ
-            if not typ_pfad.is_dir():
-                continue
-            for scan in sorted(s for s in typ_pfad.iterdir() if s.is_dir()):
-                basis, label = self._scan_analysieren(scan.name)
-                untersuchungen[basis][label] = str(scan)
-        # Nach eingetragener Nummer; Untersuchungen ohne Angabe ans Ende,
-        # untereinander alphabetisch (alter Stand)
-        def reihenfolge(eintrag):
-            nummer = self._untersuchung_meta(eintrag[1]).get("nummer")
-            return (nummer is None, nummer or 0, eintrag[0])
-        return dict(sorted(untersuchungen.items(), key=reihenfolge))
-
-    @staticmethod
-    def _meta_ordner(typen):
-        """Wo die Angaben einer Untersuchung liegen: im Original-Scan, und
-        falls es keinen gibt, im ersten vorhandenen Scan dieser Untersuchung."""
-        try:
-            return Path(typen.get("original") or next(iter(typen.values())))
-        except:
-            print("Meta not found")
-
-    @classmethod    
-    def _untersuchung_meta(cls, typen):
-        for ordner in [cls._meta_ordner(typen), *map(Path, typen.values())]:
-            datei = ordner / k.UNTERSUCHUNG_DATEI
-            if datei.is_file():
-                try:
-                    return json.loads(datei.read_text(encoding="utf-8"))
-                except (OSError, ValueError):
-                    return {}
-        return {}
-
-    @staticmethod
-    def _meta_schreiben(ordner, meta):
-        (Path(ordner) / k.UNTERSUCHUNG_DATEI).write_text(
-            json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8")
-        print(f"Meta data {meta} written in {ordner}")
-
-    def _nummer_pruefen(self, patient_ordner, nummer, ausser_basis=None):
-        """Fehlertext, wenn die Nummer bei diesem Patienten schon vergeben ist."""
-        for basis, typen in self._untersuchungen_sammeln(patient_ordner).items():
-            if basis != ausser_basis and self._untersuchung_meta(typen).get("nummer") == nummer:
-                return f"Untersuchung {nummer} gibt es bei {patient_ordner.name} schon (Ordner '{basis}')."
-        return None
-
-
-    def _patient_block_bauen(self, patient_ordner, struktur):
-        patient_name = patient_ordner.name
-        # Avatar-Knopf
-        patient_knopf = QToolButton()
-        patient_knopf.setToolButtonStyle(Qt.ToolButtonTextUnderIcon)
-        patient_knopf.setFixedSize(self._nav_breite(), self._nav_breite())
-        patient_knopf.setIconSize(QSize(self._patient_icon(), self._patient_icon()))
-        patient_knopf.setIcon(QIcon(str(k.ICON_ORDNER / "person.svg")))
-        patient_knopf.setText(patient_name)
-        patient_knopf.setObjectName("patient_knopf")
-
-       
-        patient_zeile = QWidget()
-        pz_layout = QHBoxLayout(patient_zeile)
-        pz_layout.setContentsMargins(0, 0, 0, 0)
-        pz_layout.setSpacing(k.NAV_ABSTAND)
-
-        # Senkrechte Spalte fuer alles, was den ganzen Patienten betrifft
-        # (3D-Verlauf, 2D-Heatmap). Zwei Knoepfe passen neben den Avatar.
-        patient_piktos = QWidget()
-        patient_piktos.setFixedWidth(self._pikto_groesse())
-        pp_layout = QVBoxLayout(patient_piktos)
-        pp_layout.setContentsMargins(0, 0, 0, 0)
-        pp_layout.setSpacing(k.NAV_ABSTAND)
-        pp_layout.setAlignment(Qt.AlignTop)
-
-        patient_knoepfe = [knopf for knopf in (self._genesungsverlauf_knopf_bauen(patient_ordner), self._heatmap_2d_knopf_bauen(patient_ordner)) if knopf is not None]
-        for knopf in patient_knoepfe:
-            pp_layout.addWidget(knopf)
-
-        pz_layout.addWidget(patient_piktos)
-        pz_layout.addWidget(patient_knopf)
-        self.nav_layout.addWidget(patient_zeile, alignment=Qt.AlignLeft)
-
-        # Container fuer die Untersuchungen (anfangs versteckt).
-        # Raster: Spalte 0 = Piktogramme, Spalte 1 = Untersuchungs-Knopf.
-        untersuchungen_container = QWidget()
-        uc_layout = QGridLayout(untersuchungen_container)
-        uc_layout.setContentsMargins(0, 0, 0, 0)
-        uc_layout.setHorizontalSpacing(k.NAV_ABSTAND)
-        uc_layout.setVerticalSpacing(3)
-        # Spalte 0 behaelt ihre Breite auch wenn die Piktogramme versteckt
-        # sind - sonst springt der Untersuchungs-Knopf beim Aufklappen zur Seite.
-        uc_layout.setColumnMinimumWidth(0, self._pikto_groesse())
-        untersuchungen_container.setVisible(False)
-        self.nav_layout.addWidget(untersuchungen_container, alignment=Qt.AlignLeft)
-
-        # Untersuchungen in der Reihenfolge ihrer Nummer
-        for zeile, (basis, typen) in enumerate(struktur.items()):
-            self._untersuchung_block_bauen(uc_layout, zeile, patient_ordner, basis, typen)
-
-        # Unter der letzten Untersuchung: neuen Scan hinzufuegen
-        neu_knopf = QToolButton()
-        neu_knopf.setObjectName("untersuchung_neu_knopf")
-        neu_knopf.setFixedSize(self._nav_breite(), self._skaliert(k.NEU_UNTERSUCHUNG_HOEHE, "nav"))
-        neu_knopf.setIconSize(QSize(self._nav_breite(), self._skaliert(k.NEU_UNTERSUCHUNG_HOEHE, "nav")))
-        neu_knopf.setIcon(QIcon(str(k.ICON_ORDNER / "add_Untersuchung.svg")))
-        neu_knopf.setToolTip("Neuen Scan hinzufügen")
-        neu_knopf.clicked.connect(lambda _, po=patient_ordner: self.neuer_scan_klick(po))
-        uc_layout.addWidget(neu_knopf, len(struktur), 1, alignment=Qt.AlignTop)
-
-        # Patienten-Piktogramme nur bei aufgeklapptem Patienten zeigen
-        aufklapp_widgets = [untersuchungen_container, *patient_knoepfe]
-        self._patient_aufklapp_widgets[patient_name] = aufklapp_widgets
-        patient_knopf.clicked.connect(
-            lambda _, w=aufklapp_widgets: self._patient_toggle(w)
-        )
-        print(f"Patient {patient_name} added to the navigation column with {len(struktur)} examinations")
-
-    @staticmethod
-    def _neuester_genesungsverlauf(patient_ordner):
-        verlauf_ordner = patient_ordner / "genesungsverlauf"
-        if not verlauf_ordner.is_dir():
             return None
-        verlaeufe = [v for v in verlauf_ordner.iterdir() if v.is_dir() and list(v.glob("*.obj"))]
-        if not verlaeufe:
-            return None
-        return max(verlaeufe, key=lambda v: v.stat().st_mtime)
+        print(f"New scan created succesfully in {ziel}")
 
-    def _genesungsverlauf_knopf_bauen(self, patient_ordner):
-        """Heatmap-Knopf fuer den neuesten gespeicherten Genesungsverlauf,
-        None wenn der Patient keinen hat."""
-        neuester = self._neuester_genesungsverlauf(patient_ordner)
-        if neuester is None:
-            return None
-
-        return self._patient_pikto(
-            "heatmap3D.svg", f"3D-Genesungsverlauf: {neuester.name}",
-            lambda _, pf=neuester: self._scan_laden_aus_pfad(pf))
-
-    def _heatmap_2d_knopf_bauen(self, patient_ordner):
-        """Knopf fuer die 2D-Heatmap aus heatmap_main(), None wenn es keine gibt."""
-        bild = patient_ordner / "heatmap" / "Genesungsverlauf.png"
-        if not bild.is_file():
-            return None
-        return self._patient_pikto(
-            "heatmap2D.svg", "2D-Heatmap / Genesungsverlauf",
-            lambda _, pf=bild: self._bild_zeigen(pf))
-
-    def _patient_pikto(self, icon_datei, tooltip, slot):
-        knopf = QToolButton()
-        knopf.setObjectName("pikto_knopf")
-        knopf.setIconSize(QSize(self._pikto_icon(), self._pikto_icon()))
-        knopf.setFixedSize(self._pikto_groesse(), self._pikto_groesse())
-        knopf.setIcon(QIcon(str(k.ICON_ORDNER / icon_datei)))
-        knopf.setToolTip(tooltip)
-        knopf.clicked.connect(slot)
-        knopf.setVisible(False)
-        return knopf
-
-
-    def _untersuchung_block_bauen(self, eltern_layout, zeile, patient_ordner, basis, typen):
-        meta = self._untersuchung_meta(typen)
-        zeit = zeit_text(meta)
-        nummer = meta.get("nummer")
-
-        # "Untersuchung 2" passt nicht in 80px - daher kurz wie in den
-        # Ordnernamen (U1_2W_postOP), ausfuehrlich im Tooltip
-        if nummer and zeit:
-            dialog_text, knopf_text, _ = k.OP_BEZUG[op_bezug(meta)]
-            u_knopf = QPushButton(f"U{nummer} · {knopf_text}\n{zeit}")
-        else:
-            u_knopf = QPushButton("U?\nohne Angabe")
-            print(f"Examination {basis} has no number and no time saved, listed as unknown")
-        u_knopf.setObjectName("untersuchung_knopf")
-        u_knopf.setFixedWidth(self._nav_breite())
-        if nummer and zeit:
-            u_knopf.setToolTip(f"Untersuchung {nummer}; {zeit} {dialog_text}\nOrdner: {basis}")
-        else:
-            u_knopf.setToolTip(f"Ordner: {basis}\nNoch keine Angaben; Rechtsklick, Angaben bearbeiten")
-        u_knopf.setContextMenuPolicy(Qt.CustomContextMenu)
-        u_knopf.customContextMenuRequested.connect(
-            lambda pos, kn=u_knopf, po=patient_ordner, b=basis, t=typen: self._untersuchung_menue(kn, pos, po, b, t))
-        eltern_layout.addWidget(u_knopf, zeile, 1, alignment=Qt.AlignTop)
-        u_knopf.clicked.connect(
-            lambda _, kn=u_knopf, t=typen: self._untersuchung_klick(kn, t))
-
-
-    def _untersuchung_klick(self, knopf, typen):
-        """Icon-Blase an diesem Knopf aufploppen lassen - oder zu lassen, wenn
-        genau dieser Klick sie eben geschlossen hat."""
-        # Qt.Popup schliesst sich beim Klick daneben und reicht den Klick dann
-        # an den Knopf darunter weiter. War das der Knopf der Blase, soll der
-        # Klick sie nur schliessen, nicht sofort wieder oeffnen.
-        letzter_knopf, zeitpunkt = self._blase_zu
-        if letzter_knopf is knopf and time.monotonic() - zeitpunkt < 0.3:
-            return
-
-        blase = IconBlase(knopf, self._pikto_knoepfe(typen))
-        blase.geschlossen.connect(lambda kn=knopf: self._blase_geschlossen(kn))
-        self._blase = blase
-        blase.zeigen()
-        print(f"Examination opened, {len(typen)} scan types available: {', '.join(typen)}")
-
-    def _blase_geschlossen(self, knopf):
-        self._blase = None
-        self._blase_zu = (knopf, time.monotonic())
-
-    def _pikto_knoepfe(self, typen):
-        knoepfe = []
-        for typ_label, pfad in typen.items():
-            pikto = QToolButton()
-            pikto.setObjectName("pikto_knopf")
-            pikto.setIconSize(QSize(self._pikto_icon(), self._pikto_icon()))
-            pikto.setFixedSize(self._pikto_groesse(), self._pikto_groesse())
-            pikto.setToolTip(typ_label)
-            if typ_label.startswith("vermessen"):
-                pikto.setIcon(QIcon(str(k.ICON_ORDNER / "vermessen.svg")))
-                aktion = lambda pf=pfad: self._vermessung_anzeigen(pf)
-            else:
-                pikto.setIcon(QIcon(str(k.ICON_ORDNER / k.ICON_ZU_LABEL.get(typ_label, "hand.svg"))))
-                aktion = lambda pf=pfad: self._scan_laden_aus_pfad(pf)
-            pikto.clicked.connect(lambda _, a=aktion: self._aus_blase_laden(a))
-            pikto.setContextMenuPolicy(Qt.CustomContextMenu)
-            pikto.customContextMenuRequested.connect(
-                lambda pos, p=pikto, pf=pfad, lab=typ_label, t=typen: self._scan_menue(p, pos, Path(pf), lab, t))
-            knoepfe.append(pikto)
-        return knoepfe
-
-    def _aus_blase_laden(self, aktion):
-        # Erst die Blase weg, DANN laden: das Laden blockiert die Oberflaeche
-        # eine Weile, und so lange soll keine Blase mehr herumstehen.
-        if self._blase is not None:
-            self._blase.close()
-        QTimer.singleShot(0, aktion)
-
-    def _scan_menue(self, knopf, pos, scan_ordner, typ_label, typen):
-        stelle = knopf.mapToGlobal(pos)
-        QTimer.singleShot(0, lambda: self._scan_menue_zeigen(stelle, scan_ordner, typ_label, typen))
-
-    def _scan_menue_zeigen(self, stelle, scan_ordner, typ_label, typen):
-        menue = QMenu(self)
-        menue.addAction(f"{typ_label} löschen …",
-                    lambda: self.scan_loeschen(scan_ordner, typ_label, typen))
-        menue.exec(stelle)
-
-    def _papierkorb_ziel(self, scan_ordner):
-        #Unter dem Zeitstempel bleibt der Pfad ab dem Root-Ordner erhalten,
-        #also Patient/Typ/Scan. So sieht man im Dateimanager sofort, was das
-        #war, und kann es von Hand zurueckschieben.
-        root = Path(self.root_ordner)
-        try:
-            darunter = scan_ordner.resolve().relative_to(root.resolve())
-        except ValueError:
-            #Scan liegt ausserhalb des Root-Ordners, dann nur sein Name
-            darunter = Path(scan_ordner.name)
-
-        ziel = root / k.PAPIERKORB_ORDNER / time.strftime("%Y-%m-%d_%H-%M-%S") / darunter
-        #Zweimal derselbe Scan in derselben Sekunde ist unwahrscheinlich,
-        #aber ohne die Schleife wuerde der zweite IN den ersten geschoben
-        nummer = 2
-        while ziel.exists():
-            ziel = ziel.with_name(f"{ziel.name}_{nummer}")
-            nummer += 1
+        self._zeitleiste_aktualisieren()
+        self.hinweis_label.setText(f"Scan '{ziel.name}' zu {patient.name} hinzugefügt.")
         return ziel
 
-    def _loesch_art_abfragen(self, scan_ordner, typ_label):
-        #Gibt "papierkorb", "endgueltig" oder None bei Abbruch zurueck
-        return LoeschDialog(scan_ordner, typ_label, self).frage_stellen()
+    # ---------- Scans benennen, loeschen, Angaben bearbeiten ----------
 
-    def scan_loeschen(self, scan_ordner, typ_label, typen):
-        art = self._loesch_art_abfragen(scan_ordner, typ_label)
+    def _scan_benennen(self, ordner):
+        #Direkt nach dem Speichern: Name und beim isolierten Finger der
+        #Digitus. Gespeichert ist der Scan schon, Abbrechen behaelt den
+        #Vorschlag aus der scan.json.
+        ordner = Path(ordner)
+        info = scan_info(ordner)
+        typ = info.get("typ") or scan_typ(ordner)
+        titel = {"isoliert": "Isolierter Finger gespeichert", "markiert": "Markierung gespeichert",
+                 "vermessen": "Vermessung gespeichert"}.get(typ, "Scan gespeichert")
+        dialog = ScanNameDialog(self, titel, typ, info.get("name", ""), info.get("digitus"))
+        if dialog.exec() == QDialog.Accepted:
+            self._scan_info_speichern(ordner, *dialog.werte())
+        else:
+            print(f"Naming {ordner.name} was skipped, it keeps the suggested name")
+        self._zeitleiste_aktualisieren()
+
+    def scan_umbenennen(self, scan):
+        #Rechtsklick in der Zeitleiste: Name, beim isolierten Finger auch der
+        #Digitus. Alles, was aus dem Finger entstanden ist, erbt den neuen.
+        typ_name = k.SCAN_TYP_NAME[scan.typ]
+        dialog = ScanNameDialog(self, f"{typ_name}: Name ändern", scan.typ,
+                                scan.name or typ_name, scan.digitus)
+        if dialog.exec() != QDialog.Accepted:
+            print("Renaming the scan was cancelled")
+            return
+        self._scan_info_speichern(scan.pfad, *dialog.werte())
+        self._zeitleiste_aktualisieren()
+
+    def _scan_info_speichern(self, ordner, name, digitus):
+        try:
+            scan_info_aendern(ordner, name, digitus)
+        except OSError as e:
+            QMessageBox.warning(self, "Scan benennen", f"Speichern fehlgeschlagen:\n{e}")
+            print(f"Writing the scan name failed: {e}")
+            return
+        finger = f", digitus {digitus}" if digitus else ""
+        print(f"Scan {Path(ordner).name} is now called '{name}'{finger}")
+
+    def _loesch_art_abfragen(self, scan_ordner, frage, mitgeloescht=()):
+        #Gibt "papierkorb", "endgueltig" oder None bei Abbruch zurueck
+        return LoeschDialog(scan_ordner, frage, self, mitgeloescht).frage_stellen()
+
+    def scan_loeschen(self, scan):
+        #Mit dem Scan geht alles, was aus ihm entstanden ist, sonst hingen
+        #die Kinder ohne Herkunft in der Luft. Beim Original ist das die
+        #ganze Untersuchung.
+        weg = [scan] + nachkommen(scan)
+        typ_name = k.SCAN_TYP_NAME[scan.typ]
+        if scan.typ == "original":
+            scans = untersuchungen_sammeln(self.patient_ordner).get(scan.untersuchung, [])
+            text = untersuchung_text(untersuchung_meta(scans)) or scan.untersuchung
+            frage = f"Die ganze Untersuchung '{text}' mit {len(weg)} Scan(s) entfernen?"
+        else:
+            frage = f"Den Scan '{scan.name or typ_name}' ({typ_name}) entfernen?"
+        mitgeloescht = [f"{k.SCAN_TYP_NAME[s.typ]}{f' · D{s.digitus}' if s.digitus else ''}: "
+                        f"{s.name or s.pfad.name}" for s in weg[1:]]
+        art = self._loesch_art_abfragen(scan.pfad, frage, mitgeloescht)
         if art is None:
             print("Removing the scan was cancelled")
             return
 
-        #Die untersuchung.json liegt nur beim Original. Wird das entfernt,
-        #verliert die Untersuchung Nummer und Zeitpunkt. Also vorher in einen
-        #Ordner kopieren, der bleibt.
-        angaben = scan_ordner / k.UNTERSUCHUNG_DATEI
-        if angaben.is_file():
-            #is_dir() ist noetig: typen ist der Stand von dem Moment, in dem
-            #die Blase gebaut wurde. Loescht man zwei Scans nacheinander, ohne
-            #die Blase zwischendurch zu schliessen, steht der schon geloeschte
-            #noch drin.
-            bleiben = [Path(pf) for pf in typen.values()
-                       if Path(pf).resolve() != scan_ordner.resolve() and Path(pf).is_dir()]
-            if bleiben:
-                try:
-                    shutil.copy2(angaben, bleiben[0] / k.UNTERSUCHUNG_DATEI)
-                    print(f"Examination data copied to {bleiben[0].name} before removing the scan")
-                except OSError as e:
-                    #Kein Grund abzubrechen: der Scan soll trotzdem weg, es
-                    #fehlen danach nur Nummer und Zeitpunkt
-                    print(f"Examination data could not be saved, the scan is removed anyway: {e}")
-            else:
-                print("This was the last scan of the examination, its number and date go with it")
+        #Die Ergebnisliste einer Vermessung liegt neben ihrem Ordner und geht mit
+        pfade = []
+        for s in weg:
+            pfade.append(s.pfad)
+            liste = s.pfad.parent / f"{s.pfad.name}.xlsx"
+            if s.typ == "vermessen" and liste.is_file():
+                pfade.append(liste)
 
         #Vor dem Entfernen pruefen: danach laesst sich der Pfad nicht mehr
         #sauber vergleichen. Kann in mehreren Viewern gleichzeitig offen sein
+        weg_aufgeloest = {s.pfad.resolve() for s in weg}
         betroffene = [kachel for kachel in self.viewer_raster.kacheln
-                      if kachel.ordner is not None
-                      and Path(kachel.ordner).resolve() == scan_ordner.resolve()]
+                      if kachel.ordner is not None and Path(kachel.ordner).resolve() in weg_aufgeloest]
 
+        #Alles unter denselben Zeitstempel, dann liegt es im Papierkorb beieinander
+        zeitstempel = time.strftime("%Y-%m-%d_%H-%M-%S")
+        entfernt = 0
         try:
-            if art == LoeschDialog.ENDGUELTIG:
-                shutil.rmtree(scan_ordner)
-                print(f"Scan deleted for good: {scan_ordner}")
-                meldung = f"Scan '{typ_label}' endgültig gelöscht."
-            else:
-                ziel = self._papierkorb_ziel(scan_ordner)
-                ziel.parent.mkdir(parents=True, exist_ok=True)
-                shutil.move(str(scan_ordner), str(ziel))
-                print(f"Scan moved to the trash: {ziel}")
-                meldung = f"Scan '{typ_label}' in den Papierkorb verschoben."
+            for pfad in pfade:
+                if art == LoeschDialog.ENDGUELTIG:
+                    if pfad.is_dir():
+                        shutil.rmtree(pfad)
+                    else:
+                        pfad.unlink()
+                    print(f"Deleted for good: {pfad}")
+                else:
+                    ziel = papierkorb_ziel(self.root_ordner, pfad, zeitstempel)
+                    ziel.parent.mkdir(parents=True, exist_ok=True)
+                    shutil.move(str(pfad), str(ziel))
+                    print(f"Moved to the trash: {ziel}")
+                entfernt += 1
         except OSError as e:
             QMessageBox.warning(self, "Scan löschen", f"Entfernen fehlgeschlagen:\n{e}")
-            print(f"Removing the scan failed: {e}")
-            return
+            print(f"Removing failed after {entfernt} of {len(pfade)} items: {e}")
 
         for kachel in betroffene:
             #Sonst zeigt der Viewer auf einen Ordner, den es nicht mehr
             #gibt, und der naechste Klick auf Einzeichnen laeuft ins Leere
             kachel.leeren()
-            print(f"The removed scan was loaded in viewer {self.viewer_raster.nummer(kachel)}, viewer cleared")
+            print(f"A removed scan was loaded in viewer {self.viewer_raster.nummer(kachel)}, viewer cleared")
 
-        self.hinweis_label.setText(meldung)
-        self._nav_aktualisieren()
+        anzahl = f" und {len(weg) - 1} daraus erzeugte" if len(weg) > 1 else ""
+        ort = "endgültig gelöscht" if art == LoeschDialog.ENDGUELTIG else "in den Papierkorb verschoben"
+        if entfernt == len(pfade):
+            self.hinweis_label.setText(f"'{scan.name or typ_name}'{anzahl} {ort}.")
+        self._zeitleiste_aktualisieren()
+        self.zeitleiste.markiere_geladen(self.aktueller_ordner)
 
-
-    def _patient_toggle(self, widgets):
-        """widgets[0] ist der Untersuchungs-Container, der Rest (z.B. der
-        Genesungsverlauf-Knopf) klappt mit ihm auf und zu."""
-        # anderen offenen Patienten zuklappen
-        if self._offener_patient is not None and self._offener_patient is not widgets:
-            for w in self._offener_patient:
-                w.setVisible(False)
-        oeffnen = not widgets[0].isVisible()
-        for w in widgets:
-            w.setVisible(oeffnen)
-        self._offener_patient = widgets if oeffnen else None
-        self._offener_patient_name = next(
-            (n for n, w in self._patient_aufklapp_widgets.items() if w is self._offener_patient), None)
-        self._patienten_beobachten()
-        if oeffnen:
-            # Was sich getan hat, waehrend der Patient zu (= unbeobachtet) war
-            self._waechter_timer.start()
-            print(f"Patient {self._offener_patient_name} expanded")
-        else:
-            print("Patient collapsed")
-
-    def _untersuchung_menue(self, knopf, pos, patient_ordner, basis, typen):
-        menue = QMenu(knopf)
-        menue.addAction("Angaben bearbeiten …",
-                        lambda: self.untersuchung_bearbeiten(patient_ordner, basis, typen))
-        menue.exec(knopf.mapToGlobal(pos))
-
-    def untersuchung_bearbeiten(self, patient_ordner, basis, typen):
-        """Nummer / Zeit nach OP nachtragen oder aendern - auch fuer Scans,
-        die angelegt wurden, bevor es diese Angaben gab."""
-        meta = self._untersuchung_meta(typen)
+    def untersuchung_bearbeiten(self, patient_ordner, basis, scans):
+        #Nummer und Zeit nach OP nachtragen oder aendern, auch fuer Scans,
+        #die angelegt wurden, bevor es diese Angaben gab
+        meta = untersuchung_meta(scans)
         if "nummer" not in meta:
             # Vorschlag: naechste freie Nummer
-            meta = {**meta, "nummer": self._naechste_nummer(patient_ordner)}
+            meta = {**meta, "nummer": naechste_nummer(patient_ordner)}
         dialog = UntersuchungDialog(
-            self, f"Untersuchung bearbeiten – {basis}", meta,
-            lambda nummer, _: self._nummer_pruefen(patient_ordner, nummer, ausser_basis=basis))
+            self, f"Untersuchung bearbeiten: {basis}", meta,
+            lambda nummer, _: nummer_pruefen(patient_ordner, nummer, ausser_basis=basis))
         if dialog.exec() != QDialog.Accepted:
             print("Editing the examination data was cancelled")
             return
         try:
-            self._meta_schreiben(self._meta_ordner(typen), dialog.meta())
+            meta_schreiben(meta_ordner(scans), dialog.meta())
         except OSError as e:
             QMessageBox.warning(self, "Untersuchung bearbeiten", f"Speichern fehlgeschlagen:\n{e}")
             print(f"Writing the examination data failed {e}")
             return
         print(f"Examination data of {basis} updated")
-        self._nav_aktualisieren()
+        self._zeitleiste_aktualisieren()
 
-    def _naechste_nummer(self, patient_ordner):
-        nummern = [self._untersuchung_meta(t).get("nummer") or 0
-                   for t in self._untersuchungen_sammeln(patient_ordner).values()]
-        return max(nummern, default=0) + 1
-
+    # ---------- Gespeicherte Ergebnisse zeigen ----------
 
     def _vermessung_anzeigen(self, pfad):
         """Vermessenen Scan laden und, falls vorhanden, die Ergebnisliste zeigen."""
@@ -1298,78 +955,6 @@ class HauptFenster(UI_Aufbau_Mixin, QMainWindow):
             return
         self._isolieren_hinweis_zeigen(uebrig, entfernt=True)
 
-    def _isolierten_finger_ersetzen_fragen(self, ziel_ordner):
-        # Wird von speichere_isolierten_finger gerufen, wenn es fuer diesen
-        # Scan schon einen isolierten Finger gibt. Es bleibt immer nur einer.
-        # True: alter ist in den Papierkorb geraeumt, neuer wird gespeichert.
-        # False: alter bleibt, neuer wird verworfen.
-        ziel_ordner = Path(ziel_ordner)
-        patient = ziel_ordner.parent.parent
-        # Kommt mitten aus der Rechnung im Hintergrund. Fuer die Frage soll man
-        # den neuen Finger im Viewer sehen, nicht die Ladeanzeige.
-        laedt = self._ladeanzeige is not None
-        self._ladeanzeige_verbergen()
-
-        if any(ziel_ordner.glob("*.obj")):
-            # Was auf dem alten Finger aufbaut, passt nach dem Ersetzen nicht
-            # mehr genau zur neuen Geometrie
-            abhaengig = []
-            if (patient / "markierte_scans" / f"{ziel_ordner.name}_marked").is_dir():
-                abhaengig.append("eine Markierung")
-            if (patient / "vermessene_scans" / f"{ziel_ordner.name}_vermessen").is_dir():
-                abhaengig.append("eine Vermessung")
-
-            frage = QMessageBox(self)
-            frage.setWindowTitle("Isolierter Finger existiert bereits")
-            frage.setIcon(QMessageBox.Question)
-            frage.setText(
-                f"Für diesen Scan gibt es schon einen isolierten Finger ({ziel_ordner.name}).\n"
-                "Es wird immer nur einer aufbewahrt. Welcher soll bleiben?\n\n"
-                "Der neue Finger ist gerade im Viewer zu sehen. Der alte kommt in den Papierkorb.")
-            if abhaengig:
-                frage.setInformativeText(
-                    f"Achtung: Auf dem alten Finger gibt es schon {' und '.join(abhaengig)}. "
-                    "Diese passen nach dem Ersetzen nicht mehr genau zum neuen Finger.")
-            knopf_neu = frage.addButton("Neuen Finger behalten", QMessageBox.AcceptRole)
-            knopf_alt = frage.addButton("Alten Finger behalten", QMessageBox.RejectRole)
-            # Im Zweifel nichts kaputt machen: Enter und Schliessen behalten den alten
-            frage.setDefaultButton(knopf_alt)
-            frage.setEscapeButton(knopf_alt)
-            # Sonst haben die Texte die 25px aus dem globalen QLabel-Stil
-            frage.setStyleSheet("QLabel { font-size: 14px; }")
-            frage.exec()
-            if frage.clickedButton() is not knopf_neu:
-                print("The user keeps the old isolated finger")
-                return False
-
-        # Alten Stand in den Papierkorb statt loeschen, wie beim Scan loeschen
-        try:
-            ziel = self._papierkorb_ziel(ziel_ordner)
-            ziel.parent.mkdir(parents=True, exist_ok=True)
-            shutil.move(str(ziel_ordner), str(ziel))
-        except OSError as e:
-            QMessageBox.warning(self, "Finger isolieren",
-                                f"Der alte Finger konnte nicht weggeräumt werden, er bleibt:\n{e}")
-            print(f"Moving the old isolated finger to the trash failed, it is kept: {e}")
-            return False
-        print(f"Old isolated finger moved to the trash: {ziel}")
-
-        # Zeigt ein anderer Viewer noch den alten Finger, darf er nicht auf
-        # einen Ordner zeigen, den es nicht mehr gibt
-        for kachel in self.viewer_raster.kacheln:
-            if kachel.ordner is not None and Path(kachel.ordner).resolve() == ziel_ordner.resolve():
-                kachel.leeren()
-        # Das Speichern laeuft noch weiter
-        if laedt:
-            self._ladeanzeige_zeigen()
-        return True
-
-    def _neuen_finger_verworfen(self):
-        # Zurueck zum Original, der alte isolierte Finger bleibt wie er war
-        self.lade_main_menu()
-        self.hinweis_label.setText(k.ISOLIEREN_VERWORFEN_HINWEIS)
-        print("New isolated finger discarded, the old one is kept")
-
     def _isolieren_fehlgeschlagen(self, fehler):
         #Zurueck ins Hauptmenue, sonst bleibt die Knopfleiste ausgeblendet
         print(f"Isolating the finger failed: {fehler}")
@@ -1381,15 +966,15 @@ class HauptFenster(UI_Aufbau_Mixin, QMainWindow):
             self.hinweis_label.setText("Erst einen Scan laden!")
             print("Finger isolation needs a loaded scan")
             return
-        # Nur vom Original. Ein isolierter, markierter oder vermessener Scan
-        # wuerde sonst z.B. zu "X_isoliert_isoliert", das liest die Nav-Spalte
-        # als eigene Untersuchung. Erkannt wird das am Ordnernamen.
-        _, herkunft = self._scan_analysieren(Path(self.aktueller_ordner).name)
-        if herkunft != "original":
+        # Nur vom Original, aus einem isolierten oder markierten Scan laesst
+        # sich kein weiterer Finger herausschneiden. Beliebig viele Finger
+        # aus demselben Original gehen, jeder bekommt einen eigenen Ordner.
+        typ = scan_typ(self.aktueller_ordner)
+        if typ != "original":
             self.hinweis_label.setText(
                 f"Finger isolieren geht nur mit einem Original-Scan (Hand-Piktogramm), "
-                f"geladen ist: {herkunft}.")
-            print(f"Finger isolation only works on an original scan, this one is: {herkunft}")
+                f"geladen ist: {k.SCAN_TYP_NAME.get(typ, typ)}.")
+            print(f"Finger isolation only works on an original scan, this one is: {typ}")
             return
         self.hinweis_label.setText("Finger isolieren: bitte Modus wählen (automatisch oder manuell)")
         print("Finger isolation started, choose automatic or manual settings")
@@ -1432,9 +1017,6 @@ class HauptFenster(UI_Aufbau_Mixin, QMainWindow):
             zeige_zwischenschritte=manuell,
             bei_punkt_gesetzt=self._isolieren_punkt_gesetzt,
             bei_punkt_abgelehnt=self._isolieren_punkt_abgelehnt,
-            # Die Rueckfrage ist ein Fenster, also auch in den Hauptthread
-            ersetzen_erlaubt=lambda ziel: self._hauptthread(
-                lambda: self._isolierten_finger_ersetzen_fragen(ziel)),
             **gespeichert)
         self.automatisch_modus_aktiv = not manuell
         self.isolieren_phase = "picking" if manuell else None
@@ -1510,10 +1092,6 @@ class HauptFenster(UI_Aufbau_Mixin, QMainWindow):
             # Schneiden gerade gescheitert ist.
             self._isolieren_fehlgeschlagen(fehler)
             return
-        if gespeicherter_obj_pfad is None:
-            # Alter Finger bleibt, die Werte gehoeren zum verworfenen neuen
-            self._neuen_finger_verworfen()
-            return
 
         if werte is not None:
             # Erst jetzt, wo Schneiden und Speichern geklappt haben
@@ -1532,6 +1110,9 @@ class HauptFenster(UI_Aufbau_Mixin, QMainWindow):
         # Konnte der Finger nicht geladen werden, steht dessen Fehler schon da
         if self.aktueller_ordner is not None:
             self.hinweis_label.setText(k.ISOLIEREN_FERTIG_HINWEIS.format(name=Path(gespeicherter_obj_pfad).name))
+        # Den Finger sieht man jetzt im Viewer, also erst jetzt nach Namen
+        # und Digitus fragen
+        self._scan_benennen(gespeicherter_obj_pfad)
 
     # ---------- Laengere Arbeit im Hintergrund ----------
 
@@ -1557,7 +1138,7 @@ class HauptFenster(UI_Aufbau_Mixin, QMainWindow):
         arbeiter.start()
 
     def _bedienung_sperren(self, gesperrt):
-        for widget in (self.knopf_bereich, self.nav_spalte, self.button_einstellungen, self.viewer_raster):
+        for widget in (self.knopf_bereich, self.zeitleiste, self.button_einstellungen, self.viewer_raster):
             widget.setEnabled(not gesperrt)
         # Ein hineingezogener Scan wuerde sonst mitten in der Rechnung geladen
         self.setAcceptDrops(not gesperrt)
@@ -1692,17 +1273,41 @@ class HauptFenster(UI_Aufbau_Mixin, QMainWindow):
         self.farbe_wahl_container.setVisible(True)
         self.navigatecontainer.setVisible(True)
 
-    def _heatmap_moeglich(self):
-        #Die Heatmaps rechnen noch mit genau einer Flaeche je Scan. Solange
-        #das so ist, wird bei mehreren eingekreisten Bereichen abgelehnt
-        anzahl = bereiche_in_markierung(Path(self.aktueller_ordner))
-        if anzahl > 1:
-            self.hinweis_label.setText(
-                f"Die Markierung hat {anzahl} getrennte Bereiche. Die Heatmap kann "
-                "bisher nur einen verarbeiten, das kommt spaeter, falls nötig.")
-            print(f"Heatmap refused, the saved marking has {anzahl} separate areas and only one is supported so far")
-            return False
+    def _heatmap_moeglich(self, markierte):
+        #Die Heatmaps rechnen noch mit genau einer Flaeche je Markierung.
+        #Solange das so ist, wird bei mehreren eingekreisten Bereichen abgelehnt
+        for scan in markierte:
+            anzahl = bereiche_in_markierung(scan.pfad)
+            if anzahl > 1:
+                self.hinweis_label.setText(
+                    f"Die Markierung '{scan.name or scan.pfad.name}' hat {anzahl} getrennte Bereiche. "
+                    "Die Heatmap kann bisher nur einen verarbeiten, das kommt spaeter, falls nötig.")
+                print(f"Heatmap refused, the marking {scan.pfad.name} has {anzahl} separate areas "
+                      "and only one is supported so far")
+                return False
         return True
+
+    def _heatmap_auswahl(self, titel):
+        #Fuer welchen Finger und welche seiner Markierungen. Gibt (digitus,
+        #struktur, [markierte Scans]) zurueck, None bei Abbruch.
+        struktur = untersuchungen_sammeln(self.patient_ordner)
+        ohne_digitus = sum(1 for scans in struktur.values() for s in scans
+                           if s.typ == "isoliert" and s.digitus is None)
+        if not any(markierte_scans(struktur, d) for d in k.DIGITUS_NAMEN):
+            nachtragen = (f" {ohne_digitus} isolierte(r) Finger hat noch keinen Digitus, per Rechtsklick "
+                          "auf das Piktogramm nachtragen." if ohne_digitus else "")
+            self.hinweis_label.setText(
+                "Noch keine Markierung an einem isolierten Finger mit Digitus. Erst den Finger "
+                "isolieren und dabei den Digitus wählen, dann markieren." + nachtragen)
+            print("No marking on an isolated finger with a digitus yet, nothing to build a heatmap from")
+            return None
+        geladen = scan_finden(struktur, self.aktueller_ordner)
+        vorauswahl = geladen.digitus if geladen is not None else None
+        dialog = HeatmapDialog(self, titel, struktur, vorauswahl, ohne_digitus)
+        if dialog.exec() != QDialog.Accepted or not dialog.auswahl():
+            print(f"{titel} cancelled")
+            return None
+        return dialog.digitus(), struktur, dialog.auswahl()
 
     def _messwerte_je_bereich(self):
         #Flaeche und Umfang je eingekreistem Bereich, durchnummeriert.
@@ -1756,6 +1361,7 @@ class HauptFenster(UI_Aufbau_Mixin, QMainWindow):
         self.farbe_wahl_container.setVisible(False)
         self.haupt_buttons_container.setVisible(True)
         self.navigatecontainer.setVisible(False)
+        self._scan_benennen(Path(gespeichert).parent)
 
     def stift_einzeichnen_klick(self):
         if self.aktueller_ordner is None:
@@ -1902,7 +1508,7 @@ class HauptFenster(UI_Aufbau_Mixin, QMainWindow):
             return False
         pfad = Path(self.aktueller_ordner)
         ordner = pfad.parent if pfad.is_file() else pfad
-        if "_isoliert" not in ordner.name and ordner.parent.name != "isolierte_scans":
+        if not vom_isolierten_finger(ordner):
             return False
         # Zusaetzlich: ausgerichtet, also Falte bei Z = 0 und Finger darueber
         bounds = self.aktuelles_hand_mesh.bounds
@@ -2008,10 +1614,11 @@ class HauptFenster(UI_Aufbau_Mixin, QMainWindow):
                 anteil_fehler = f"\nAnteil nicht berechenbar: {e}"
                 print(f"The share of the finger surface could not be calculated, the list is written anyway: {e}")
 
-        ziel_ordner, ziel_name = vermessungs_ordner(scan_ordner)
         # Die Ergebnisliste liegt eine Ebene ueber dem Scan-Ordner, also
-        # direkt in 'vermessene_scans'.
-        liste_pfad = schreibe_ergebnis_liste(self.vermessungen, ziel_ordner.parent, ziel_name,
+        # direkt in 'vermessene_scans', und heisst wie er. Den Ordner nicht
+        # neu ausrechnen, der naechste freie Name waere schon ein anderer.
+        ziel_ordner = obj_pfad.parent
+        liste_pfad = schreibe_ergebnis_liste(self.vermessungen, ziel_ordner.parent, ziel_ordner.name,
                                              finger_flaeche_mm2=finger_flaeche)
         if liste_pfad is None:
             print("Result list skipped, openpyxl is not installed")
@@ -2040,6 +1647,7 @@ class HauptFenster(UI_Aufbau_Mixin, QMainWindow):
 
         self.vermessen_malen_container.setVisible(False)
         self.lade_main_menu()
+        self._scan_benennen(ziel_ordner)
 
     # ---------- Vermessen ----------
 
@@ -2093,7 +1701,7 @@ class HauptFenster(UI_Aufbau_Mixin, QMainWindow):
             self.hinweis_label.setText("Erst einen Scan laden!")
             print("Measuring the volume needs a loaded scan")
             return
-        elif "iso" not in str(self.aktueller_ordner):
+        elif not vom_isolierten_finger(self.aktueller_ordner):
             self.hinweis_label.setText("Erst den Finger isolieren")
             print("Measuring the volume only works on an isolated finger, isolate it first")
             return
@@ -2160,7 +1768,7 @@ class HauptFenster(UI_Aufbau_Mixin, QMainWindow):
             self.hinweis_label.setText("Erst einen Scan laden!")
             print("Measuring the volume needs a loaded scan")
             return
-        if "iso" not in str(self.aktueller_ordner):
+        if not vom_isolierten_finger(self.aktueller_ordner):
             self.hinweis_label.setText("Erst den Finger isolieren")
             print("This volume only works on an isolated finger, isolate it first")
             return
@@ -2256,73 +1864,80 @@ class HauptFenster(UI_Aufbau_Mixin, QMainWindow):
     #--- heatmap -----
 
     def heatmap_klick(self):
-        if self.aktueller_ordner is None:
-            self.hinweis_label.setText("Erst einen Scan laden!")
-            print("The 2D heatmap needs a loaded scan")
+        auswahl = self._heatmap_auswahl("2D-Heatmap / Genesungsverlauf")
+        if auswahl is None:
             return
-        if not self._heatmap_moeglich():
+        digitus, struktur, markierte = auswahl
+        if not self._heatmap_moeglich(markierte):
             return
-        print("Building the 2D heatmap from all marked scans of this patient")
-        bild = heatmap_main(str(self.aktueller_ordner))
+        # In der Legende Untersuchung und Name, sonst stehen da nur Ordnernamen
+        eintraege = []
+        for scan in markierte:
+            kopf = untersuchung_text(untersuchung_meta(struktur[scan.untersuchung])) or scan.untersuchung
+            obj = obj_datei(scan.pfad)
+            if obj is not None:
+                eintraege.append((obj, f"{kopf} · {scan.name or scan.pfad.name}"))
+        print(f"Building the 2D heatmap of digitus {digitus} from {len(eintraege)} marked scan(s)")
+        bild = heatmap_main(self.patient_ordner, eintraege, digitus)
         if bild is None:
-            self.hinweis_label.setText("Keine markierten Scans für diesen Patienten gefunden.")
-            print("No marked scans found for this patient, nothing to compare")
+            self.hinweis_label.setText("In den gewählten Markierungen liegt keine .obj.")
+            print("No marked scan with an .obj among the chosen ones, nothing to compare")
             return
         print(f"2D heatmap saved as {bild}")
         self._bild_zeigen(bild)
 
-        # Nav-Spalte neu aufbauen, damit der 2D-Knopf sofort auftaucht, und
-        # den Patienten wieder aufklappen - sonst ist man ploetzlich raus.
-        patient = Path(self.aktueller_ordner).parent.parent.name
-        self.baum_neu_aufbauen()
-        if patient in self._patient_aufklapp_widgets:
-            self._patient_toggle(self._patient_aufklapp_widgets[patient])
+        # Damit der 2D-Knopf sofort in der Zeitleiste auftaucht
+        self._zeitleiste_aktualisieren()
 
 
     #--- Genesungsverlauf ---
 
     def genesungsverlauf_3d_klick(self):
-        if self.aktueller_ordner is None:
-            self.hinweis_label.setText("Erst einen Scan laden!")
-            print("The 3D recovery progress needs a loaded scan")
+        auswahl = self._heatmap_auswahl("3D-Genesungsverlauf")
+        if auswahl is None:
             return
-        if not self._heatmap_moeglich():
+        digitus, struktur, markierte = auswahl
+        if not self._heatmap_moeglich(markierte):
             return
 
-        scan_ordner = Path(self.aktueller_ordner)
-        patienten_ordner = scan_ordner.parent.parent
-
-        self.button_abbruch_overlay.setVisible(True)
-
-        andere_eintraege = []
-        aktueller_eintrag = None
-
-        for obj_pfad in finde_markierte_scans(patienten_ordner):
-            isolierter_name = isolierte_scan_name_aus_markierung(obj_pfad.parent.name)
-            isolierter_pfad = patienten_ordner / "isolierte_scans" / isolierter_name
-            if not isolierter_pfad.is_dir():
-                print(f"Skipping {obj_pfad.name}, the matching isolated scan {isolierter_name} does not exist")
+        # Je isoliertem Finger ein Eintrag mit allen seinen gewaehlten
+        # Markierungen, dann muss der Nagel pro Finger nur einmal angeklickt
+        # werden. Der Finger ist die Herkunft der Markierung.
+        eintraege = {}
+        for scan in markierte:
+            finger = isolierter_vorfahr(scan)
+            obj = obj_datei(scan.pfad)
+            if finger is None or obj is None:
+                print(f"Skipping {scan.pfad.name}, it has no isolated finger or no .obj")
                 continue
-
-            eintrag = {"isolierter_pfad": isolierter_pfad, "markierungs_pfad": obj_pfad}
-            if isolierter_pfad.resolve() == scan_ordner.resolve():
-                aktueller_eintrag = eintrag   # das IST der aktuelle Scan - merken, nicht doppelt aufnehmen
-            else:
-                andere_eintraege.append(eintrag)
-
-        if aktueller_eintrag is None:
-            # Aktueller Scan hat selbst noch keine Markierung - trotzdem
-            # als reiner Referenz-Eintrag noetig (kein markierungs_pfad)
-            aktueller_eintrag = {"isolierter_pfad": scan_ordner, "markierungs_pfad": None}
-
-        self.genesungsverlauf_warteschlange = [aktueller_eintrag] + andere_eintraege
-
-        if len(self.genesungsverlauf_warteschlange) < 2 and aktueller_eintrag["markierungs_pfad"] is None:
-            self.hinweis_label.setText("Keine markierten Untersuchungen für diesen Patienten gefunden.")
-            print("No marked examinations found for this patient, nothing to build a progress from")
+            eintrag = eintraege.setdefault(finger.pfad.resolve(),
+                                           {"isolierter_pfad": finger.pfad, "markierungs_pfade": []})
+            eintrag["markierungs_pfade"].append(obj)
+        if not eintraege:
+            self.hinweis_label.setText("Zu den gewählten Markierungen gibt es keinen isolierten Finger.")
+            print("None of the chosen markings belongs to an isolated finger")
             return
 
-        print(f"3D recovery progress started, {len(self.genesungsverlauf_warteschlange)} examination(s) in the queue")
+        # Auf diesen Finger wird alles uebertragen: der geladene, wenn er zu
+        # diesem Digitus gehoert, sonst der Finger der neuesten Untersuchung
+        geladen = isolierter_vorfahr(scan_finden(struktur, self.aktueller_ordner))
+        if geladen is not None and geladen.digitus == digitus:
+            referenz = geladen.pfad
+        else:
+            referenz = list(eintraege.values())[-1]["isolierter_pfad"]
+        referenz_eintrag = eintraege.pop(referenz.resolve(),
+                                         {"isolierter_pfad": referenz, "markierungs_pfade": []})
+        if self.aktueller_ordner is None or Path(self.aktueller_ordner).resolve() != referenz.resolve():
+            self.aktueller_ordner = referenz
+            self.lade_und_zeige(referenz)
+            if self.aktueller_ordner is None:
+                return
+
+        self.genesungsverlauf_warteschlange = [referenz_eintrag] + list(eintraege.values())
+        self.genesungsverlauf_digitus = digitus
+        self.button_abbruch_overlay.setVisible(True)
+        print(f"3D recovery progress of digitus {digitus} started, reference {referenz.name}, "
+              f"{len(self.genesungsverlauf_warteschlange)} isolated finger(s) in the queue")
 
         self.genesungsverlauf_index = 0
         self.genesungsverlauf_gewinner = {}
@@ -2400,10 +2015,10 @@ class HauptFenster(UI_Aufbau_Mixin, QMainWindow):
             self.genesungsverlauf_aktuell_rotiert = self.aktuelles_hand_mesh.copy()
             self.genesungsverlauf_aktuell_rotiert.points = rotierte_punkte
 
-        if eintrag["markierungs_pfad"] is not None:
+        for markierungs_pfad in eintrag["markierungs_pfade"]:
             try:
-                markierung_punkte = lade_markierung(eintrag["markierungs_pfad"])
-                farbe = lese_markierungsfarbe(eintrag["markierungs_pfad"])
+                markierung_punkte = lade_markierung(markierungs_pfad)
+                farbe = lese_markierungsfarbe(markierungs_pfad)
                 markierung_rotiert = (R @ markierung_punkte.T).T
                 markierung_rotiert[:, 2] += versatz
                 for p in markierung_rotiert:
@@ -2411,7 +2026,7 @@ class HauptFenster(UI_Aufbau_Mixin, QMainWindow):
                     bisherige_farbe = self.genesungsverlauf_gewinner.get(vertex_index)
                     if farb_prioritaet(farbe) > farb_prioritaet(bisherige_farbe):
                         self.genesungsverlauf_gewinner[vertex_index] = farbe
-                print(f"{len(markierung_punkte)} marked points taken over from {eintrag['markierungs_pfad'].parent.name}")
+                print(f"{len(markierung_punkte)} marked points taken over from {markierungs_pfad.parent.name}")
             except ValueError as e:
                 print(f"Skipping this marking, it could not be read: {e}")
 
@@ -2450,10 +2065,12 @@ class HauptFenster(UI_Aufbau_Mixin, QMainWindow):
             self.plotter.add_mesh(flaeche, color=farbe_hex, opacity=1.0)
 
         save_path = speichere_genesungsverlauf(
-            self.aktuelles_hand_mesh, self.aktuelle_teile, self.genesungsverlauf_gewinner, str(self.aktueller_ordner)
-        )
+            self.aktuelles_hand_mesh, self.aktuelle_teile, self.genesungsverlauf_gewinner,
+            str(self.aktueller_ordner), self.genesungsverlauf_digitus)
         self.hinweis_label.setText(f"Genesungsverlauf erstellt und gespeichert: {save_path.parent.name}")
         print(f"3D recovery progress built and saved in {save_path.parent}")
+        # Damit der 3D-Knopf dieses Fingers sofort in der Zeitleiste steht
+        self._zeitleiste_aktualisieren()
 
     def _genesungsverlauf_hoehen_versatz(self, mesh, ziel_hoehe=30):
         #Verstz auf Höhe, dass die Fingerspitze auf Höhe 30 ist, dass die Höhe genau passt

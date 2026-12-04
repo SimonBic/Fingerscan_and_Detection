@@ -178,6 +178,10 @@ class ViewerRaster(QWidget):
         # soll Tab weiter ganz normal den Fokus weiterschieben.
         if len(self.kacheln) < 2:
             return False
+        # In der Patientenauswahl gibt es das Raster weiter, nur versteckt.
+        # Tab soll dort im Suchfeld bleiben und keine Viewer weiterschalten.
+        if not self.isVisible():
+            return False
         if QApplication.activePopupWidget() is not None or QApplication.activeModalWidget() is not None:
             return False
         return QApplication.activeWindow() is self.window()

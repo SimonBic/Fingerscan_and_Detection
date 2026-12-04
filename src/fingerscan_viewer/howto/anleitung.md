@@ -14,25 +14,45 @@ Bitte legen Sie einen Root-Ordner fest, in welchem die Scans gespeichert werden 
 
 ## 2. Patienten und Scans verwalten
 
-In der Spalte ganz rechts werden alle Patienten sowie deren Scans verwaltet.
+### Patient auswählen
+
+Nach "Software starten" erscheinen alle Patienten des Root-Ordners als Kacheln. Über das Suchfeld lässt sich die Liste nach dem Namen filtern, bleibt nur noch ein Patient übrig, öffnet ihn die Eingabetaste. Ein Klick auf eine Kachel öffnet den Patienten. Ab dann zeigt die Software nur noch diesen einen Patienten, andere Patienten sind nicht zu sehen.
+
+Oben links stehen Name und der Knopf "Patient wechseln", der zurück zur Auswahl führt. Das geht nur im Hauptmenü, ein laufender Arbeitsschritt muss erst abgeschlossen oder mit "Zurück zum Hauptmenü" abgebrochen werden.
 
 ### Neuen Patienten anlegen
 
-Auf das große, quadratische Plus klicken, Name / Kennnummer eintragen, fertig.
+In der Patientenauswahl auf die letzte Kachel "Neuer Patient" klicken, Name / Kennnummer eintragen, fertig. Der neue Patient wird gleich geöffnet.
 
-### Neuen Scan hinzufügen
+### Neue Untersuchung hinzufügen
 
-Auf einen beliebigen Patienten klicken, dann auf das rechteckige Plus. Anschließend genau eine .obj-Datei, genau eine .mtl-Datei sowie die dazugehörigen Bilddateien gleichzeitig auswählen und öffnen. Dann dem Menü folgen. Die Software liefert zwecks Datenschutz keine Scans mit. 
+Unten rechts in der Zeitleiste auf "Neue Untersuchung" klicken. Anschließend genau eine .obj-Datei, genau eine .mtl-Datei sowie die dazugehörigen Bilddateien gleichzeitig auswählen und öffnen. Dann dem Menü folgen. Die Software liefert zwecks Datenschutz keine Scans mit.
+
+Schneller geht es per Drag-and-Drop: den Ordner des Scans (z. B. direkt aus dem Export des Scanners) auf den Viewer ziehen. Er wird dann als neue Untersuchung des geöffneten Patienten übernommen und gleich angezeigt.
 
 ### Angaben einer Untersuchung nachtragen
 
-Bei fehlerhaften Angaben zu einer Untersuchung auf diese mit rechter Maustaste klicken und dem Menü folgen.
+Bei fehlerhaften Angaben zu einer Untersuchung mit der rechten Maustaste auf ihre Überschrift in der Zeitleiste klicken und dem Menü folgen.
+
+### Scans benennen
+
+Nach jedem Speichern eines isolierten Fingers, einer Markierung oder einer Vermessung fragt die Software nach einem Namen, z. B. "Zeigefinger dorsal" oder "Narbe". Er steht danach in der Zeitleiste unter dem Typ. Beim isolierten Finger wird zusätzlich gefragt, welcher Finger es ist (D1 Daumen bis D5 Kleiner Finger). Alles, was später aus diesem Finger entsteht, übernimmt den Digitus. Wer "Abbrechen" klickt, behält den vorgeschlagenen Namen, der Scan ist trotzdem gespeichert.
+
+Name und Digitus lassen sich jederzeit ändern: mit der rechten Maustaste auf das Piktogramm klicken und "Name / Digitus ändern" wählen. Das geht auch bei Scans, die vor dieser Funktion entstanden sind.
+
+### Scan löschen
+
+Mit der rechten Maustaste auf das Piktogramm des Scans klicken und dem Menü folgen. Der Scan kommt in den Papierkorb oder wird endgültig gelöscht. Alles, was aus diesem Scan entstanden ist, geht mit, der Dialog zählt es vorher auf. Beim Original ist das die ganze Untersuchung.
 
 ---
 
 ## 3. Scan laden und betrachten
 
-Auf einen beliebigen Patienten klicken, dann auf die gesuchte Untersuchung, dann auf das jeweilige Piktogramm, fertig.
+Unten über die ganze Breite steht die Zeitleiste: alle Untersuchungen des Patienten nebeneinander, die älteste links, die neueste rechts. Unter jeder Untersuchung steht ein Baum: oben das Original, darunter mit Linien verbunden alles, was daraus entstanden ist. Ein isolierter Finger hängt am Original, seine Markierungen und Vermessungen hängen am isolierten Finger. Von jedem Typ kann es beliebig viele geben, z. B. zwei isolierte Finger mit verschiedenem Digitus. Unter jedem Piktogramm steht der Typ, beim Finger mit Digitus (z. B. "Isoliert · D2"), und darunter der Name.
+
+Ein Klick auf ein Piktogramm lädt den Scan in den Viewer, das Piktogramm des gerade gezeigten Scans ist dunkler umrandet. Ganz rechts unter "Patient" mit dem Namen stehen 3D- und 2D-Heatmap des Patienten je Digitus sowie "Neue Untersuchung".
+
+Die Leiste lässt sich am blauen Strich (mit der Lasche in der Mitte) nach oben ziehen, dann sieht man mehr Ebenen des Baums. Passt der Baum nicht ganz hinein, kann die Leiste in beide Richtungen gescrollt werden. Die Höhe bleibt auch nach einem Neustart erhalten.
 
 Bedeutung der Piktogramme (erscheinen erst, wenn der jeweilige Scan vorhanden ist):
 
@@ -44,17 +64,17 @@ Bedeutung der Piktogramme (erscheinen erst, wenn der jeweilige Scan vorhanden is
 
 - Lineal -> jeweiliger Scan mit bemessenen Flächen
 
-- 3D- oder 2D-Heatmap -> erscheint neben dem Patienten, zeigt den Genesungsverlauf in gewählter Dimension
+- 3D- oder 2D-Heatmap -> erscheint ganz rechts in der Zeitleiste, zeigt den Genesungsverlauf in gewählter Dimension
 
 Ich empfehle das Arbeiten mit einer Maus. Mit einem Trackpad ist die Verwendung freilich auch möglich, aber mit einer Maus wird ein besseres Erlebnis geboten. Im Viewer in der Mitte des Bildschirm kann durch Halten der linken Maustaste der Scan beliebig gedreht werden. Mit dem Mausrad kann gezoomt werden. Durch Halten der mittleren Maustaste (das Mausrad) kann der Scan hin und her geschoben werden. Durch gleichzeitiges Halten der Steuerungstaste (STRG) und der linken Maustaste kann der Scan gedreht werden, mit der Blickrichtung als Achse.
 
 ### Mehrere Viewer
 
-Über das Einstellungs-Rädchen oben rechts kann die Anzahl der Viewer eingestellt werden, von 1 bis 9. Der Platz in der Mitte wird dann gleichmäßig auf die Viewer aufgeteilt, die Einstellung bleibt auch nach einem Neustart erhalten. Ab zwei Viewern ist der aktive Viewer blau umrandet. In ihm passiert alles, was über die Knöpfe links gestartet wird, und dort hinein wird auch ein Scan aus der Navigationsspalte geladen.
+Über das Einstellungs-Rädchen oben rechts kann die Anzahl der Viewer eingestellt werden, von 1 bis 9. Der Platz in der Mitte wird dann gleichmäßig auf die Viewer aufgeteilt, die Einstellung bleibt auch nach einem Neustart erhalten. Ab zwei Viewern ist der aktive Viewer blau umrandet. In ihm passiert alles, was über die Knöpfe links gestartet wird, und dort hinein wird auch ein Scan aus der Zeitleiste geladen. So lassen sich z. B. die erste und die letzte Untersuchung nebeneinander zeigen.
 
 - Tab kurz drücken: der nächste Viewer wird aktiv.
 - Tab gedrückt halten und in einen Viewer rechtsklicken: genau dieser Viewer wird aktiv. Rechtsklick ohne Tab setzt wie gewohnt Punkte.
-- Einen Scan per Drag-and-Drop direkt auf einen Viewer ziehen: der Scan wird in diesem Viewer geöffnet.
+- Einen Scan des geöffneten Patienten per Drag-and-Drop direkt auf einen Viewer ziehen: der Scan wird in diesem Viewer geöffnet.
 
 Gewechselt werden kann nur im Hauptmenü. Läuft gerade ein Arbeitsschritt (z. B. Finger isolieren), diesen erst abschließen oder "Zurück zum Hauptmenü" klicken. Dasselbe gilt für das Ändern der Anzahl.
 
@@ -84,13 +104,15 @@ Auf "Fertig markiert" klicken. Falls selbst justieren geklickt wurde, erscheint 
 
 - Achsen-Radius: wie weit ab der Fingerkuppe Punkte für die Fingerachse gesammelt werden. Steht die Ebene schief, hier nachjustieren.
 
-Das Ergebnis mit "Bestätigen" übernehmen. Die dazugehörigen Parameter werden gespeichert und bei dem nächsten Isolieren desselben Patienten als Werte für automatisches Isolieren verwendet. Dann kurz warten, je nach Prozessorleistung dauert das Isolieren einen Moment (~10 s). Der isolierte Finger kann jetzt mit Klick auf das Finger-Piktogramm geladen werden.
+Das Ergebnis mit "Bestätigen" übernehmen. Die dazugehörigen Parameter werden gespeichert und bei dem nächsten Isolieren desselben Patienten als Werte für automatisches Isolieren verwendet. Dann kurz warten, je nach Prozessorleistung dauert das Isolieren einen Moment (~10 s). Danach fragt die Software nach einem Namen und danach, welcher Finger es ist (D1 bis D5). Der Digitus ist wichtig für die Heatmaps, ohne ihn taucht der Finger dort nicht auf. Der isolierte Finger hängt jetzt in der Zeitleiste unter dem Original und kann mit Klick auf sein Piktogramm geladen werden.
+
+Aus demselben Original lassen sich beliebig viele Finger isolieren, jeder bekommt einen eigenen Ordner. Ein bereits isolierter Finger wird dabei nicht ersetzt.
 
 ---
 
 ## 5. Bereiche einzeichnen, wie z. B. ein Taubheitsareal
 
-Auf "Bereich einzeichnen" klicken, dann mit Rechtsklick Punkte setzen und den Bereich einzeichnen. Die Fläche schließt sich automatisch, wenn der Startpunkt ein zweites Mal angeklickt wird (bzw. < 1 mm in der Nähe). Dann auf "Fertig manuell gemalt" klicken und die passende Farbe wählen. Das eingezeichnete Areal ist jetzt unter dem Stift-Piktogramm verfügbar und kann für die 2D- oder auch die 3D-Heatmap als Genesungsverlaufsanzeige verwendet werden. Es ist ebenfalls möglich, einen Bereich automatisch einzeichnen zu lassen, indem man die Randfarbe auswählt, welche auf dem Scan vorhanden ist, z. B. ein schwarzer Kreis auf der Hand. Diese kann man mit einem Klick auf die Pipette wählen, der darauf folgende Klick wählt dann exakt die Farbe des darunterliegenden Pixels aus. Sie ist dann im Vorschaufenster links zu erkennen. Dann auf "Automatisch einzeichnen" klicken und die jeweilige Farbe auswählen. Diese automatische Funktion ist aber noch nicht vollendet, sie sollte aber in späteren Updates korrekt funktionieren.
+Auf "Bereich einzeichnen" klicken, dann mit Rechtsklick Punkte setzen und den Bereich einzeichnen. Die Fläche schließt sich automatisch, wenn der Startpunkt ein zweites Mal angeklickt wird (bzw. < 1 mm in der Nähe). Dann auf "Fertig manuell gemalt" klicken, die passende Farbe wählen und der Markierung einen Namen geben. Das eingezeichnete Areal ist jetzt unter dem Stift-Piktogramm verfügbar, es hängt in der Zeitleiste unter dem Scan, auf dem es eingezeichnet wurde. Es kann für die 2D- oder auch die 3D-Heatmap als Genesungsverlaufsanzeige verwendet werden. Es ist ebenfalls möglich, einen Bereich automatisch einzeichnen zu lassen, indem man die Randfarbe auswählt, welche auf dem Scan vorhanden ist, z. B. ein schwarzer Kreis auf der Hand. Diese kann man mit einem Klick auf die Pipette wählen, der darauf folgende Klick wählt dann exakt die Farbe des darunterliegenden Pixels aus. Sie ist dann im Vorschaufenster links zu erkennen. Dann auf "Automatisch einzeichnen" klicken und die jeweilige Farbe auswählen. Diese automatische Funktion ist aber noch nicht vollendet, sie sollte aber in späteren Updates korrekt funktionieren.
 
 ---
 
@@ -98,7 +120,7 @@ Auf "Bereich einzeichnen" klicken, dann mit Rechtsklick Punkte setzen und den Be
 
 Unter "Bereich / Strecke vermessen" können Strecken, Umfänge, Flächeninhalte sowie Volumina berechnet bzw. gemessen werden.
 
-- "Eingezeichnete Bereiche / Umfänge vermessen": Wie beim Einzeichnen von Bereichen mit Rechtsklick die gewünschten Bereiche umranden, beliebig viele. Dann auf "Messungen speichern" klicken und die Bereiche werden nach Umfang und Flächeninhalt gemessen und in einer .xlsx-Datei exportiert, welche im Fingerscan-Viewer sowie mit einem Tabellenprogramm Ihrer Wahl (z. B. Excel, LibreOffice Calc) betrachtet werden kann. Zusätzlich wird berechnet, welchen Anteil die markierten Flächen einzeln sowie gesamt an der Gesamtfläche des Fingers ab Höhe der Zwischenfingerfalte haben. Diese Daten werden ab jetzt zusätzlich in der .xlsx-Datei gespeichert. 
+- "Eingezeichnete Bereiche / Umfänge vermessen": Wie beim Einzeichnen von Bereichen mit Rechtsklick die gewünschten Bereiche umranden, beliebig viele. Dann auf "Messungen speichern" klicken, der Vermessung einen Namen geben und die Bereiche werden nach Umfang und Flächeninhalt gemessen und in einer .xlsx-Datei exportiert, welche im Fingerscan-Viewer sowie mit einem Tabellenprogramm Ihrer Wahl (z. B. Excel, LibreOffice Calc) betrachtet werden kann. Zusätzlich wird berechnet, welchen Anteil die markierten Flächen einzeln sowie gesamt an der Gesamtfläche des Fingers ab Höhe der Zwischenfingerfalte haben. Diese Daten werden ab jetzt zusätzlich in der .xlsx-Datei gespeichert. 
 
 - "Eingezeichnete Strecke vermessen": Hier kann der geodätische Pfad auf dem Scan (= tatsächliche Strecke auf dem Scan, nicht einfach die Luftlinie) vermessen werden. Einfach 2 Punkte rechtsklicken und der Wert kann oben abgelesen werden.
 
@@ -108,13 +130,13 @@ Unter "Bereich / Strecke vermessen" können Strecken, Umfänge, Flächeninhalte 
 
 ## 7. 2D-Heatmap
 
-Erstellt mit einem Klick eine 2D-Heatmap, welche die eingezeichneten Flächen als Referenz verwendet, um den Genesungsverlauf zu beschreiben. Ergebnis ist eine .png-Datei.
+Erstellt eine 2D-Heatmap, welche die eingezeichneten Flächen als Referenz verwendet, um den Genesungsverlauf zu beschreiben. Zuerst wird gefragt, für welchen Finger (D1 bis D5). Wählbar sind nur Finger, an deren isoliertem Scan schon markiert wurde. Darunter stehen je Untersuchung die Markierungen dieses Fingers, alle angehakt. Was nicht eingehen soll, abhaken. Ergebnis ist eine .png-Datei je Finger, sie erscheint ganz rechts in der Zeitleiste.
 
 ---
 
 ## 8. 3D-Genesungsverlauf
 
-Erstellt eine 3D-Heatmap auf den aktuell geöffneten Finger. Bitte dabei bei allen Fingern mit Rechtsklick die Mitte des Fingernagels anklicken, um die Flächen auszurichten.
+Erstellt eine 3D-Heatmap. Finger und Markierungen werden wie bei der 2D-Heatmap gewählt. Übertragen wird alles auf den geöffneten isolierten Finger, wenn er zum gewählten Digitus gehört, sonst auf den Finger der neuesten gewählten Untersuchung. Bitte dabei bei allen Fingern mit Rechtsklick die Mitte des Fingernagels anklicken, um die Flächen auszurichten. Das Ergebnis erscheint je Finger ganz rechts in der Zeitleiste.
 
 ---
 

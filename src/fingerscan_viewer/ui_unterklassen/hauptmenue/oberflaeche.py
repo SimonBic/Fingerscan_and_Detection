@@ -1,4 +1,5 @@
 from PySide6.QtCore import Qt, QTimer, QFileSystemWatcher
+from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import (
     QWidget,
     QFrame,
@@ -18,23 +19,65 @@ from theme import QSS, knopf_groessen_qss
 from ui_unterklassen.hauptmenue.farbauswahl_widget import FarbAuswahlWidget
 from ui_unterklassen.hauptmenue.hinweis_label import HinweisLabel, HinweisBereich
 from ui_unterklassen.hauptmenue.viewer_raster import ViewerRaster
+from ui_unterklassen.hauptmenue.zeitleiste import Zeitleiste
+from ui_unterklassen.hauptmenue.leisten_teiler import LeistenTeiler
 
 
 class UI_Aufbau_Mixin:
     # Alles, was Widgets erzeugt und anordnet. HauptFenster erbt davon.
 
     def _software_aufbauen(self):
-        # Erst jetzt: vorher gibt es keinen Plotter, auf den etwas fallen koennte
-        self.setAcceptDrops(True)
-
+        # Erst beim ersten gewaehlten Patienten, der VTK-Viewer braucht eine
+        # Weile. Kommt als zweiter Bildschirm neben den Title Screen, der
+        # bleibt fuer 'Patient wechseln' erhalten.
         zentral_widget = QWidget()
-        # Ersetzt den Title Screen - Qt loescht ihn dabei, sein Netz-Timer endet mit
-        self.setCentralWidget(zentral_widget)
-        self.titel_bildschirm = None
-        haupt_layout = QHBoxLayout(zentral_widget)
+        self.hauptansicht = zentral_widget
+        self.bildschirme.addWidget(zentral_widget)
+        # Oben Knopfspalte und Viewer, darunter ueber die ganze Fensterbreite
+        # die Verwaltungsleiste. Dazwischen der blaue Strich, an dem sich die
+        # Leiste hochziehen laesst.
+        zentral_layout = QVBoxLayout(zentral_widget)
+        zentral_layout.setContentsMargins(0, 0, 0, 0)
+        zentral_layout.setSpacing(0)
+        self.leisten_teiler = LeistenTeiler()
+        zentral_layout.addWidget(self.leisten_teiler)
+        arbeitsbereich = QWidget()
+        arbeitsbereich.setMinimumHeight(k.VIEWER_MIN_HOEHE)
+        haupt_layout = QHBoxLayout(arbeitsbereich)
+        # Rechts und unten bringt die Viewer-Spalte ihren eigenen Rand mit
+        rand_links, rand_oben, _, _ = haupt_layout.getContentsMargins()
+        haupt_layout.setContentsMargins(rand_links, rand_oben, 0, 0)
+        self.leisten_teiler.addWidget(arbeitsbereich)
 
         self.knopf_spalte = QWidget()
         self.knopf_layout = QVBoxLayout(self.knopf_spalte)
+
+        # --- Patient oben links ---
+        # Wer gerade offen ist, und der Weg zurueck zur Patientenauswahl
+        self.patient_kopf = QWidget()
+        # Raender wie bei den Containern darunter, dann sitzt 'Patient
+        # wechseln' buendig ueber den Funktionsknoepfen
+        patient_kopf_layout = QVBoxLayout(self.patient_kopf)
+        patient_zeile = QWidget()
+        patient_zeile_layout = QHBoxLayout(patient_zeile)
+        patient_zeile_layout.setContentsMargins(0, 0, 0, 0)
+        self.patient_avatar = QLabel()
+        self.patient_avatar.setObjectName("patient_avatar")
+        self.label_patient = QLabel()
+        self.label_patient.setObjectName("patient_name")
+        self.label_patient.setWordWrap(True)
+        patient_zeile_layout.addWidget(self.patient_avatar)
+        patient_zeile_layout.addWidget(self.label_patient, stretch=1)
+        self._seiten_widget_merken(patient_zeile, k.KNOPF_BREITE)
+        patient_kopf_layout.addWidget(patient_zeile)
+        self.button_patient_wechseln = self._knopf(
+            "Patient wechseln", self.patient_wechseln_klick, patient_kopf_layout, y=k.PATIENT_WECHSELN_HOEHE)
+        self.button_patient_wechseln.setToolTip("Zurück zur Patientenauswahl. Geht nur im Hauptmenü.")
+        trenner = QFrame()
+        trenner.setObjectName("patient_trenner")
+        trenner.setFrameShape(QFrame.HLine)
+        patient_kopf_layout.addWidget(trenner)
+        self.knopf_layout.addWidget(self.patient_kopf)
 
         # --- Hauptmenue ---
         self.haupt_buttons_container = QWidget()
@@ -168,31 +211,7 @@ class UI_Aufbau_Mixin:
         self.knopf_layout.addWidget(self.navigatecontainer)
         self.navigatecontainer.setVisible(False)
 
-        # --- Fragezeichen, Terminal unten links ---
-        
         self.knopf_layout.addStretch(1)
-        hilfe_zeile = QHBoxLayout()
-
-        self.knopf_hilfe = QPushButton(k.HILFE_KNOPF_TEXT)
-        self.terminal_knopf = QPushButton(">_")
-
-        self.knopf_hilfe.setObjectName("hilfe_knopf")
-        self.terminal_knopf.setObjectName("terminal_knopf")
-
-        self.knopf_hilfe.setFixedSize(k.HILFE_KNOPF_GROESSE, k.HILFE_KNOPF_GROESSE)
-        self.terminal_knopf.setFixedSize(k.HILFE_KNOPF_GROESSE, k.HILFE_KNOPF_GROESSE)
-
-        self.knopf_hilfe.setToolTip(k.HILFE_KNOPF_HILFE)
-        self.terminal_knopf.setToolTip("Hier sind die Terminalausgaben der Software nachzulesen")
-
-        self.knopf_hilfe.clicked.connect(self.zeige_anleitung)
-        self.terminal_knopf.clicked.connect(self.zeige_terminal_ausgabe)
-
-        hilfe_zeile.addWidget(self.knopf_hilfe)
-        hilfe_zeile.addWidget(self.terminal_knopf)
-
-        hilfe_zeile.addStretch()
-        self.knopf_layout.addLayout(hilfe_zeile)
 
         # --- Knopf-Spalte ganz links ins Haupt-Layout ---
         # In einer Scroll-Flaeche: bei grossen Knoepfen wuerde die Spalte sonst
@@ -206,35 +225,10 @@ class UI_Aufbau_Mixin:
         # Knopfgroesse, die Breite der Spalte neu rechnen
         self.knopf_spalte.installEventFilter(self)
 
-        # --- Navigations-Spalte ganz rechts, feste Breite ---
-        self.nav_spalte = QScrollArea()
-        self.nav_spalte.setFrameShape(QFrame.NoFrame)
-        self.nav_spalte.setWidgetResizable(True)
-        # Waagrecht nur, wenn die Knoepfe breiter sind als die erlaubte Spaltenbreite
-        self.nav_spalte.setHorizontalScrollBarPolicy(Qt.ScrollBarAsNeeded)
-        # Genau so breit wie der Inhalt: Rand | Piktogramm | Abstand | Avatar | Rand,
-        # plus Platz fuer die senkrechte Scrollleiste. Die wird fest reserviert,
-        # sonst schiebt sie sich bei vielen Patienten ueber die Avatare.
-        self.nav_spalte.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOn)
-        self.nav_spalte.verticalScrollBar().ensurePolished()
-        self._seitenspalten_breiten_setzen()
-
-        self.nav_inhalt = QWidget()
-        self.nav_layout = QVBoxLayout(self.nav_inhalt)
-        self.nav_layout.setAlignment(Qt.AlignTop)
-        self.nav_layout.setContentsMargins(k.NAV_ABSTAND, k.NAV_ABSTAND, k.NAV_ABSTAND, k.NAV_ABSTAND)
-        self.nav_layout.setSpacing(6)
-        self.nav_spalte.setWidget(self.nav_inhalt)
-
-        # Zustand fürs Akkordeon
-        self._offener_patient = None
-        self._blase = None
-        self._blase_zu = (None, 0.0)       # (Knopf, Zeitpunkt) des letzten Schliessens
-
         # --- Viewer ---
         self.viewer_spalte = QWidget()
         viewer_layout = QVBoxLayout(self.viewer_spalte)
-        self.hinweis_label = HinweisLabel("Scan-Ordner per Drag-and-Drop hierher ziehen")
+        self.hinweis_label = HinweisLabel("")
         self.hinweis_label.setAlignment(Qt.AlignCenter)
         # ensurePolished() zieht die Schriftgroesse aus dem Stylesheet in die
         # Font-Metriken. Ohne das rechnet lineSpacing() noch mit der
@@ -259,25 +253,35 @@ class UI_Aufbau_Mixin:
         self.hinweis_bereich.setMinimumHeight(zeilen_hoehe + k.HINWEIS_RAND)
         self.hinweis_bereich.setMaximumHeight(zeilen_hoehe * k.HINWEIS_MAX_ZEILEN + k.HINWEIS_RAND)
 
-        # Einstellungsknopf oben rechts neben dem Hinweistext
-        self.button_einstellungen = QToolButton()
-        self.button_einstellungen.setObjectName("zahnrad_knopf")
-        self.button_einstellungen.setText("⚙")
-        self.button_einstellungen.setToolTip("Einstellungen")
-        # So hoch wie die erste Textzeile: dann sitzt das Zahnrad auf Hoehe
-        # des Textes, auch wenn der Hinweis mehrzeilig wird
-        self.button_einstellungen.setFixedSize(k.ZAHNRAD_BREITE, zeilen_hoehe + k.HINWEIS_RAND)
-        self.button_einstellungen.clicked.connect(self.einstellungen_oeffnen)
+        # Anleitung, Terminalausgabe und Einstellungen oben rechts neben dem
+        # Hinweistext, alle drei im Stil des Zahnrads. So hoch wie die erste
+        # Textzeile, dann sitzen sie auf Hoehe des Textes, auch wenn der
+        # Hinweis mehrzeilig wird.
+        kopf_hoehe = zeilen_hoehe + k.HINWEIS_RAND
+        self.knopf_hilfe = self._kopf_knopf(
+            k.HILFE_KNOPF_TEXT, k.HILFE_KNOPF_HILFE, self.zeige_anleitung, kopf_hoehe)
+        self.terminal_knopf = self._kopf_knopf(
+            ">_", "Hier sind die Terminalausgaben der Software nachzulesen",
+            self.zeige_terminal_ausgabe, kopf_hoehe)
+        self.terminal_knopf.setObjectName("kopf_knopf_terminal")
+        self.button_einstellungen = self._kopf_knopf(
+            "⚙", "Einstellungen", self.einstellungen_oeffnen, kopf_hoehe)
+        kopf_knoepfe = QHBoxLayout()
+        kopf_knoepfe.setContentsMargins(0, 0, 0, 0)
+        kopf_knoepfe.setSpacing(0)
+        for knopf in (self.knopf_hilfe, self.terminal_knopf, self.button_einstellungen):
+            kopf_knoepfe.addWidget(knopf)
 
         kopf_zeile = QHBoxLayout()
         kopf_zeile.setContentsMargins(0, 0, 0, 0)
-        # Links gleich viel Platz wie das Zahnrad rechts - sonst steht der
+        # Links gleich viel Platz wie die Knoepfe rechts, sonst steht der
         # zentrierte Hinweistext nicht mehr ueber der Mitte des Viewers
-        kopf_zeile.addSpacing(k.ZAHNRAD_BREITE)
+        kopf_zeile.addSpacing(3 * k.ZAHNRAD_BREITE)
         kopf_zeile.addWidget(self.hinweis_bereich, stretch=1)
         # Oben ausrichten: der Hinweis kann bis zu drei Zeilen hoch werden,
-        # das Zahnrad soll trotzdem in der Ecke bleiben
-        kopf_zeile.addWidget(self.button_einstellungen, alignment=Qt.AlignTop)
+        # die Knoepfe sollen trotzdem in der Ecke bleiben
+        kopf_zeile.addLayout(kopf_knoepfe)
+        kopf_zeile.setAlignment(kopf_knoepfe, Qt.AlignTop)
         viewer_layout.addLayout(kopf_zeile)
 
         # 1 bis 99 Viewer, self.plotter zeigt immer auf den aktiven
@@ -287,8 +291,22 @@ class UI_Aufbau_Mixin:
         viewer_layout.addWidget(self.viewer_raster)
         haupt_layout.addWidget(self.viewer_spalte, stretch=4)
 
-        # ganz rechts, nach dem Viewer
-        haupt_layout.addWidget(self.nav_spalte)
+        # --- Verwaltungsleiste unten, ueber die ganze Breite ---
+        # Die Zeitleiste mit allen Untersuchungen des gewaehlten Patienten,
+        # geladen wird in den aktiven Viewer
+        self.zeitleiste = Zeitleiste(self._skaliert)
+        self.zeitleiste.laden.connect(self._scan_laden_aus_pfad)
+        self.zeitleiste.vermessung.connect(self._vermessung_anzeigen)
+        self.zeitleiste.bild.connect(self._bild_zeigen)
+        self.zeitleiste.neuer_scan.connect(self.neuer_scan_klick)
+        self.zeitleiste.bearbeiten.connect(self.untersuchung_bearbeiten)
+        self.zeitleiste.loeschen.connect(self.scan_loeschen)
+        self.zeitleiste.umbenennen.connect(self.scan_umbenennen)
+        self.leisten_teiler.addWidget(self.zeitleiste)
+        # Waechst das Fenster, bekommt der Viewer den Platz, nicht die Leiste
+        self.leisten_teiler.setStretchFactor(0, 1)
+        self.leisten_teiler.setStretchFactor(1, 0)
+        self.leisten_teiler.splitterMoved.connect(self._leisten_hoehe_merken)
 
         # --- Buttons im Viewer, oben rechts ---
         self.overlay_buttons = []
@@ -320,9 +338,9 @@ class UI_Aufbau_Mixin:
         self.viewer_raster.installEventFilter(self)
         self._positioniere_overlay_buttons()
 
-        # Beobachtet den geoeffneten Patienten auf der Platte: was dort neu
+        # Beobachtet den gewaehlten Patienten auf der Platte: was dort neu
         # gespeichert wird (isolierter Finger, Markierung, Vermessung,
-        # Genesungsverlauf, ...), taucht ohne Neustart in der Nav-Spalte auf.
+        # Genesungsverlauf, ...), taucht ohne Neustart in der Zeitleiste auf.
         self._patient_waechter = QFileSystemWatcher(self)
         self._patient_waechter.directoryChanged.connect(lambda _: self._waechter_timer.start())
         
@@ -330,13 +348,10 @@ class UI_Aufbau_Mixin:
         self._waechter_timer.setSingleShot(True)
         self._waechter_timer.setInterval(400)
         self._waechter_timer.timeout.connect(self._patienten_pruefen)
-        self._angezeigte_signaturen = {}
 
-        # Schriften zu den gespeicherten Knopfgroessen, die Nav-Spalte wird
-        # gleich darunter ohnehin gebaut
-        self._knopf_groessen_anwenden(nav_neu_bauen=False)
-        self._root_ordner_anwenden()
-        self.baum_neu_aufbauen()
+        # Groessen der Knopfspalte, Zeitleiste und Patientenkopf fuellt
+        # danach patient_oeffnen
+        self._knopf_groessen_anwenden(neu_bauen=False)
 
     def _knopf(self, text: str, funktion, ziel_layout, x = k.KNOPF_BREITE, y = k.KNOPF_HOEHE) -> QPushButton:
         button = QPushButton(text)
@@ -346,6 +361,16 @@ class UI_Aufbau_Mixin:
         button.clicked.connect(funktion)
         ziel_layout.addWidget(button)
         return button
+
+    def _kopf_knopf(self, text, tooltip, funktion, hoehe) -> QToolButton:
+        # Kleiner Knopf ohne Rahmen oben rechts, wie das Zahnrad
+        knopf = QToolButton()
+        knopf.setObjectName("kopf_knopf")
+        knopf.setText(text)
+        knopf.setToolTip(tooltip)
+        knopf.setFixedSize(k.ZAHNRAD_BREITE, hoehe)
+        knopf.clicked.connect(funktion)
+        return knopf
 
     def _ebenen_slider(self, minimum, maximum, start, ziel_layout, label) -> QSlider:
         slider = QSlider(Qt.Horizontal)
@@ -374,17 +399,28 @@ class UI_Aufbau_Mixin:
     def _skaliert(self, wert, gruppe):
         return max(1, round(wert * self.knopf_groessen[gruppe] / 100))
 
-    def _nav_breite(self):
-        return self._skaliert(k.NAV_KNOPF_BREITE, "nav")
+    def _patient_kopf_setzen(self):
+        # Avatar und Name oben links, waechst mit den Knoepfen links
+        groesse = self._skaliert(k.PATIENT_KOPF_ICON, "links")
+        self.patient_avatar.setPixmap(QIcon(str(k.ICON_ORDNER / "person.svg")).pixmap(groesse, groesse))
+        self.label_patient.setText(self.patient_ordner.name if self.patient_ordner else "")
+        self.label_patient.setToolTip(str(self.patient_ordner) if self.patient_ordner else "")
 
-    def _patient_icon(self):
-        return self._skaliert(k.PATIENT_ICON, "nav")
+    def _leisten_hoehe_setzen(self):
+        # Wie hoch die Leiste zuletzt gezogen war, beim ersten Start so hoch,
+        # dass das Original und eine Ebene darunter zu sehen sind
+        try:
+            hoehe = int(self.einstellungen.value(k.LEISTEN_HOEHE_SCHLUESSEL, 0))
+        except (TypeError, ValueError):
+            hoehe = 0
+        if hoehe <= 0:
+            hoehe = self.zeitleiste.hoehe_fuer_ebenen(k.LEISTE_START_EBENEN)
+        gesamt = sum(self.leisten_teiler.sizes()) or self.leisten_teiler.height()
+        hoehe = max(self.zeitleiste.minimumHeight(), min(hoehe, gesamt - k.VIEWER_MIN_HOEHE))
+        self.leisten_teiler.setSizes([gesamt - hoehe, hoehe])
 
-    def _pikto_groesse(self):
-        return self._skaliert(k.PIKTO_GROESSE, "pikto")
-
-    def _pikto_icon(self):
-        return self._skaliert(k.PIKTO_ICON, "pikto")
+    def _leisten_hoehe_merken(self, *_):
+        self.einstellungen.setValue(k.LEISTEN_HOEHE_SCHLUESSEL, self.leisten_teiler.sizes()[1])
 
     def _seiten_widget_merken(self, widget, breite, hoehe=None):
         # Alles in der linken Spalte, was mit "Knoepfe links" mitwachsen soll.
@@ -407,21 +443,16 @@ class UI_Aufbau_Mixin:
         self._seiten_widget_merken(farbwahl.button_pipette, k.KNOPF_BREITE, 40)
 
     def _seitenspalten_breiten_setzen(self):
-        # Beide Seitenspalten so breit wie ihr Inhalt, aber hoechstens
+        # Knopfspalte so breit wie ihr Inhalt, aber hoechstens
         # SEITENSPALTE_MAX_ANTEIL der Fensterbreite. Was nicht passt, wird
         # gescrollt. Ohne Grenze wuerden grosse Knoepfe das Fenster ueber den
         # Bildschirm hinaus aufziehen.
-        if getattr(self, "knopf_bereich", None) is None or getattr(self, "nav_spalte", None) is None:
+        if getattr(self, "knopf_bereich", None) is None:
             return
         max_breite = int(self.width() * k.SEITENSPALTE_MAX_ANTEIL)
-        leiste = self.nav_spalte.verticalScrollBar().sizeHint().width()
-
-        # Rand | Piktogramm | Abstand | Avatar | Rand, plus die fest reservierte Scrollleiste
-        nav_inhalt = k.NAV_ABSTAND + self._pikto_groesse() + k.NAV_ABSTAND + self._nav_breite() + k.NAV_ABSTAND
-        self.nav_spalte.setFixedWidth(min(nav_inhalt + leiste, max_breite))
-
         # Platz fuer die senkrechte Leiste immer mitrechnen. Taucht sie auf,
         # wuerde sie sonst Breite wegnehmen und gleich noch eine waagrechte erzwingen.
+        leiste = self.knopf_bereich.verticalScrollBar().sizeHint().width()
         knopf_inhalt = self.knopf_spalte.sizeHint().width() + leiste
         self.knopf_bereich.setFixedWidth(min(knopf_inhalt, max_breite))
 
@@ -430,12 +461,15 @@ class UI_Aufbau_Mixin:
         # Die Obergrenze haengt an der Fensterbreite
         self._seitenspalten_breiten_setzen()
 
-    def _knopf_groessen_anwenden(self, nav_neu_bauen=True):
+    def _knopf_groessen_anwenden(self, neu_bauen=True):
         for widget, breite, hoehe in self._seiten_widgets:
             self._seiten_widget_groesse_setzen(widget, breite, hoehe)
         # Die Schriften haengen am App-Stylesheet, also das neu setzen
         QApplication.instance().setStyleSheet(QSS + knopf_groessen_qss(self.knopf_groessen))
         self._seitenspalten_breiten_setzen()
-        if nav_neu_bauen:
-            # Die Nav-Knoepfe lesen ihre Groesse beim Bauen, also neu bauen
-            self._nav_aktualisieren()
+        if neu_bauen:
+            # Zeitleiste und Avatar lesen ihre Groesse beim Bauen, also neu
+            # bauen. Die Kacheln der Patientenauswahl bauen sich bei jedem
+            # Anzeigen ohnehin neu.
+            self._patient_kopf_setzen()
+            self._zeitleiste_aktualisieren()

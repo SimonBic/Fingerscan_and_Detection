@@ -1,3 +1,5 @@
+import shutil
+
 import pyvista as p_v
 from pathlib import Path
 import trimesh
@@ -5,6 +7,7 @@ import numpy as np
 import vtk
 from PIL import Image 
 import konstanten as k
+from logik.patientenordner import freier_scan_ordner, name_vorschlag, scan_info_schreiben
 
 
 
@@ -61,30 +64,25 @@ def p_v_flaeche_zu_farbigem_obj(flaeche, farbe_rgb, landmarken, save_path):
 
 
 def save_drawn_area(area, original_folder, farbenname, landmarken):
+    #Jede Markierung bekommt einen eigenen Ordner neben den anderen, auch die
+    #zweite vom selben Scan. Rueckgabe ist die gespeicherte .obj.
     if farbenname not in k.HEATMAPFARBEN:
         raise ValueError(f"Bitte korrekte Heatmapfarbe wählen: (rot, orange, gelb, grün)") 
 
     farbe = k.HEATMAPFARBEN[farbenname]
+    original_folder = Path(original_folder)
 
-    save_name = original_folder.name
+    ziel_ordner = freier_scan_ordner(original_folder, "markiert")
+    ziel_ordner.mkdir(parents=True)
+    save_path = ziel_ordner / f"{ziel_ordner.name}.obj"
+    try:
+        p_v_flaeche_zu_farbigem_obj(area, farbe, landmarken, save_path)
+        scan_info_schreiben(ziel_ordner, "markiert", original_folder, name_vorschlag(ziel_ordner, "markiert"))
+    except Exception:
+        #Ein halber Ordner wuerde als kaputter Scan in der Zeitleiste stehen
+        shutil.rmtree(ziel_ordner, ignore_errors=True)
+        raise
 
-    output_ordner = original_folder.parent.parent / "markierte_scans"
-    
-    output_ordner.mkdir(exist_ok = True)
-
-    singlemarking_ordner = original_folder.parent.parent / "markierte_scans" / (save_name + "_marked")
-    
-    singlemarking_ordner.mkdir(exist_ok = True)
-
-    save_path = singlemarking_ordner / (save_name + "_marked.obj")
-
-    zaehler = 1
-    while save_path.exists():
-        save_path = output_ordner / f"{save_name}_marked_{zaehler}.obj"
-        zaehler += 1
-
-    p_v_flaeche_zu_farbigem_obj(area, farbe, landmarken, save_path)
-    
     print(f"Erfolgreich gespeichert unter dem Pfad: {save_path}")
 
     return save_path

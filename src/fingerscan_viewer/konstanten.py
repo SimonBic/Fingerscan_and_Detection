@@ -26,14 +26,13 @@ DRUCK_DOKUMENTNAME = "Fingerscan-Viewer - Anleitung"
 # weiss aus dem Drucker.
 DRUCK_TEXTFARBE = "#000000"
 
-# Die Anleitung als eigenes Fenster, aufrufbar ueber das Fragezeichen unten
-# links in der laufenden Software
+# Die Anleitung als eigenes Fenster, aufrufbar ueber das Fragezeichen oben
+# rechts in der laufenden Software
 ANLEITUNG_FENSTER_TITEL = "Anleitung"
 ANLEITUNG_FENSTER_GROESSE = (1000, 800)
 
-# Fragezeichen-Knopf unten links. Quadratisch und bewusst klein, er soll
+# Fragezeichen-Knopf oben rechts neben dem Zahnrad. Bewusst klein, er soll
 # auffindbar sein, ohne den Hauptknoepfen die Aufmerksamkeit zu nehmen.
-HILFE_KNOPF_GROESSE = 36
 HILFE_KNOPF_TEXT = "?"
 HILFE_KNOPF_HILFE = "Anleitung öffnen"
 
@@ -41,7 +40,7 @@ HILFE_KNOPF_HILFE = "Anleitung öffnen"
 # ---------- Terminalausgabe ----------
 
 # Alles, was die Software nach stdout und stderr schreibt, wird mitgeschnitten
-# und ist ueber den ">_"-Knopf unten links nachzulesen. Ringpuffer, weil bei
+# und ist ueber den ">_"-Knopf oben rechts nachzulesen. Ringpuffer, weil bei
 # einem langen Arbeitstag mit vielen Scans sonst beliebig viele Zeilen
 # zusammenkommen. 20000 Zeilen sind grob 2 MB, das faellt neben einem Scan
 # von 1,2 GB nicht auf.
@@ -118,7 +117,7 @@ NETZ_HINTERGRUND = "#F5F7FA"
 
 KNOPF_BREITE = 192
 KNOPF_HOEHE = 108
-ZAHNRAD_BREITE = 36     # Einstellungsknopf rechts neben dem Hinweistext
+ZAHNRAD_BREITE = 36     # Zahnrad, Fragezeichen und >_ rechts neben dem Hinweistext
 
 # Einstellbare Knopfgroessen. Alle Groessen und Schriften unten gelten fuer
 # 100 % und werden mit dem eingestellten Wert der Gruppe multipliziert.
@@ -128,35 +127,55 @@ KNOPF_GROESSE_FORTGESCHRITTEN_MIN = 1       # nur im Fortgeschrittenen Modus
 KNOPF_GROESSE_FORTGESCHRITTEN_MAX = 1000
 KNOPF_GRUPPEN = [
     ("links", "Knöpfe links"),
-    ("nav", "Patienten und Untersuchungen"),
+    ("nav", "Patientenauswahl und Untersuchungen"),
     ("pikto", "Piktogramme"),
 ]
 SEITEN_KNOPF_SCHRIFT = 14   # Knoepfe links
 ANTEIL_SCHRIFT = 12         # Checkbox "Anteil an der Fingerflaeche" links
-NAV_SCHRIFT = 10            # Patienten- und Untersuchungs-Knoepfe
-PATIENT_ICON = 44           # Avatar im Patienten-Knopf
-# Knopfspalte links und Nav-Spalte rechts duerfen je hoechstens so viel der
-# Fensterbreite nehmen, der Rest wird gescrollt. So bleibt der Viewer sichtbar.
+# Knopfspalte links darf hoechstens so viel der Fensterbreite nehmen, der
+# Rest wird gescrollt. So bleibt der Viewer sichtbar.
 SEITENSPALTE_MAX_ANTEIL = 0.3
 
 
-# ---------- Nav-Spalte ----------
+# ---------- Patient oben links ----------
 
-NAV_KNOPF_BREITE = 80   # Patient-Avatar und Untersuchungs-Knopf
-PIKTO_ICON = 24         # Icon im Piktogramm-Knopf - Luft fuer den 2px-Rand
-PIKTO_GROESSE = 34      # Typ-Piktogramme links neben der Untersuchung
-NEU_UNTERSUCHUNG_HOEHE = 36   # wie ein Untersuchungs-Knopf, passend zu add_Untersuchung.svg
-NAV_ABSTAND = 4         # zwischen Piktogramm und Knopf, und Rand der Nav-Spalte
+PATIENT_KOPF_ICON = 40          # Avatar neben dem Namen, waechst mit "links"
+PATIENT_NAME_SCHRIFT = 16
+PATIENT_WECHSELN_HOEHE = 56     # flacher als die Funktionsknoepfe darunter
 
 
-# ---------- Icon-Blase (Sprechblase an der Untersuchung) ----------
+# ---------- Patientenauswahl ----------
 
-BLASE_RAND = 12            # Platz rundum fuer den Schatten
-BLASE_POLSTER = 6          # Innenabstand Blase -> Icons
-BLASE_VERBINDUNG = 8       # Laenge des Strichs von der Blase zum Knopf
-BLASE_RADIUS = 12
-BLASE_RANDFARBE = "#C9D0D8"   # hellgrau - die Blase soll sich nicht vor die Knoepfe draengen
-BLASE_DAUER_MS = 220
+KACHEL_BREITE = 200     # alles waechst mit der Gruppe "nav"
+KACHEL_HOEHE = 150
+KACHEL_ICON = 56
+KACHEL_SCHRIFT = 13
+KACHEL_POLSTER = 12     # Innenabstand samt Rand, fuer das Kuerzen langer Namen
+KACHEL_ABSTAND = 12
+
+
+# ---------- Zeitleiste unter dem Viewer ----------
+
+LEISTE_KOPF_SCHRIFT = 12    # Ueberschrift je Untersuchung, waechst mit "nav"
+LEISTE_PIKTO_BREITE = 84    # Piktogramme mit Typ und Name darunter, wachsen mit "pikto"
+LEISTE_PIKTO_HOEHE = 72
+LEISTE_PIKTO_ICON = 28
+LEISTE_SCHRIFT = 11         # Typ und Name unter dem Piktogramm
+LEISTE_NAME_BREITE_MAX = 130  # laengere Namen werden in der Mitte gekuerzt
+LEISTE_POLSTER = 6          # Innenabstand einer Untersuchung
+LEISTE_ABSTAND = 6          # zwischen den Piktogrammen und ueber der Leiste
+LEISTE_EBENEN_ABSTAND = 18  # senkrecht zwischen einem Scan und dem, was daraus entstand
+LEISTE_LINIE = 2            # Strichstaerke der Verbindungen im Baum
+LEISTE_LINIEN_FARBE = "#B8C2CE"  # wie der Strich zwischen den Untersuchungen
+LEISTE_GRUPPEN_ABSTAND = 16 # Luft links und rechts vom Strich zwischen zwei Untersuchungen
+LEISTE_TRENNER_BREITE = 2   # der Strich selbst
+LEISTE_RAND = 10            # Innenabstand der ganzen Leiste links und rechts
+VERWALTUNG_STRICH = 2       # blauer Strich zwischen Viewer und Leiste
+LEISTE_GRIFF_HOEHE = 8      # so hoch ist der Bereich, an dem man die Leiste hochzieht
+LEISTE_GRIFF_BREITE = 44    # blaue Lasche in der Mitte, damit man den Griff findet
+LEISTE_START_EBENEN = 2     # beim ersten Start so hoch, dass Original und eine Ebene darunter passen
+VIEWER_MIN_HOEHE = 220      # so klein darf der Viewer beim Hochziehen der Leiste hoechstens werden
+LEISTEN_HOEHE_SCHLUESSEL = "leisten_hoehe"
 
 
 # ---------- Hinweisbereich ueber dem Viewer ----------
@@ -169,16 +188,40 @@ HINWEIS_RAND = 8
 
 # ---------- Ordnerstruktur, Scans und Untersuchungen ----------
 
-TYP_ORDNER = ["originale_scans", "isolierte_scans", "markierte_scans", "vermessene_scans"]
+# Typ -> (Ordner im Patienten, Endung am Ordnernamen). Ein bearbeiteter Scan
+# heisst wie der Scan, aus dem er entstand, plus Endung, z.B. aus
+# 'U2_6W_postOP' wird 'U2_6W_postOP_isoliert'. Gibt es den schon, kommt
+# _2, _3, ... dazu.
+SCAN_TYPEN = {
+    "original":  ("originale_scans", ""),
+    "isoliert":  ("isolierte_scans", "_isoliert"),
+    "markiert":  ("markierte_scans", "_marked"),
+    "vermessen": ("vermessene_scans", "_vermessen"),
+}
+TYP_ORDNER = [ordner for ordner, _ in SCAN_TYPEN.values()]
+SCAN_TYP_NAME = {"original": "Original", "isoliert": "Isoliert", "markiert": "Markiert", "vermessen": "Vermessen"}
 BILD_ENDUNGEN = (".png", ".jpg", ".jpeg")
 
-ICON_ZU_LABEL = {
+ICON_ZU_TYP = {
     "original": "hand.svg",
     "isoliert": "finger.svg",
-    "markiert (vom Original)": "stift.svg",
-    "markiert (vom isolierten)": "stift.svg",
-    "genesungsverlauf": "heatmap3D.svg",
+    "markiert": "stift.svg",
+    "vermessen": "vermessen.svg",
 }
+
+# Name, Herkunft und Digitus eines bearbeiteten Scans. Liegt in dessen Ordner,
+# alte Scans ohne die Datei werden ueber ihren Ordnernamen eingeordnet.
+SCAN_DATEI = "scan.json"
+
+# Digitus 1 bis 5, angegeben beim Isolieren. Alles, was aus dem isolierten
+# Finger entsteht, erbt ihn.
+DIGITUS_NAMEN = {1: "Daumen", 2: "Zeigefinger", 3: "Mittelfinger", 4: "Ringfinger", 5: "Kleiner Finger"}
+DIGITUS_KNOPF_BREITE = 104
+SCAN_NAME_DIALOG_BREITE = 600
+DIGITUS_KNOPF_HOEHE = 56
+SCAN_NAME_MAX = 60             # Zeichen, laenger wird der Name in der Leiste ohnehin gekuerzt
+HEATMAP_DIALOG_BREITE = 560
+HEATMAP_DIALOG_HOEHE = 480
 
 # Angaben zu einer Untersuchung (Nummer, Zeit nach OP) liegen als kleine
 # JSON-Datei im Original-Scan-Ordner - so wandern sie mit, wenn der Ordner
@@ -333,7 +376,6 @@ ISOLIEREN_EBENE_HINWEIS = ("Schnittebene einstellen: alles über der Ebene, das 
                            "verbunden ist, bleibt übrig.")
 ISOLIEREN_RECHNEN_HINWEIS = "Finger wird ausgeschnitten und gespeichert, bitte warten ..."
 ISOLIEREN_FERTIG_HINWEIS = "Finger isoliert und gespeichert: {name}"
-ISOLIEREN_VERWORFEN_HINWEIS = "Neuer Finger verworfen, der bisherige isolierte Finger bleibt."
 
 # Ladeanzeige ueber dem Viewer, solange im Hintergrund gerechnet wird
 LADEKREIS_FARBE = "#4A90D9"

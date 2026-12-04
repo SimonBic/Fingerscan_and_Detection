@@ -19,7 +19,9 @@ class LoeschDialog(QDialog):
     PAPIERKORB = "papierkorb"
     ENDGUELTIG = "endgueltig"
 
-    def __init__(self, scan_ordner, typ_label, eltern=None):
+    def __init__(self, scan_ordner, frage_text, eltern=None, mitgeloescht=()):
+        # mitgeloescht: Texte der Scans, die aus diesem entstanden sind und
+        # mit entfernt werden, sonst hingen sie ohne Herkunft in der Luft
         super().__init__(eltern)
         self.setWindowTitle(k.LOESCH_FENSTER_TITEL)
         self.antwort = None
@@ -41,7 +43,7 @@ class LoeschDialog(QDialog):
         symbol.setAlignment(Qt.AlignTop)
         kopf.addWidget(symbol)
 
-        frage = QLabel(f"Den Scan '{typ_label}' entfernen?")
+        frage = QLabel(frage_text)
         frage.setObjectName("loesch_frage")
         frage.setWordWrap(True)
         kopf.addWidget(frage, stretch=1)
@@ -58,6 +60,14 @@ class LoeschDialog(QDialog):
         erklaerung.setWordWrap(True)
         erklaerung.setMinimumWidth(k.LOESCH_FENSTER_BREITE - 2 * 24)
         aussen.addWidget(erklaerung)
+
+        if mitgeloescht:
+            liste = QLabel(
+                f"Damit werden auch diese {len(mitgeloescht)} daraus erzeugten Scans entfernt:\n"
+                + "\n".join(f"•  {text}" for text in mitgeloescht))
+            liste.setObjectName("loesch_erklaerung")
+            liste.setWordWrap(True)
+            aussen.addWidget(liste)
 
         # Links die zwei, die Daten entfernen, rechts der Rueckzieher. Die
         # Dehnfuge dazwischen ist der Grund fuer den eigenen Dialog.

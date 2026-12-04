@@ -227,16 +227,15 @@ def isolate_finger(path: str,
                    pca_radius=k.ISOLIEREN_STANDARD_WERTE["pca_radius"],
                    zeige_zwischenschritte=True,
                    bei_punkt_gesetzt=None,
-                   bei_punkt_abgelehnt=None,
-                   ersetzen_erlaubt=None):
+                   bei_punkt_abgelehnt=None):
     # Ablauf, jeweils mit yield zurueck an die Oberflaeche:
     # 1. Scan laden, Picking an, yield letzten_punkt_entfernen. Jetzt wird die
     #    Kuppe des verletzten Fingers und dann die des Nachbarn angeklickt.
     # 2. Nur mit zeige_zwischenschritte: Falte rechnen, yield kontext. Damit
     #    zeigt die Oberflaeche die Ebene ueber berechne_schnitt(**kontext, ...)
     #    und schickt per send() schnitt_abstand und pca_radius zurueck.
-    # 3. Schneiden, ausrichten, speichern. Rueckgabe ist der Zielordner, None
-    #    wenn der alte Finger bleibt (siehe speichere_isolierten_finger).
+    # 3. Schneiden, ausrichten, speichern. Rueckgabe ist der neue Ordner, jeder
+    #    isolierte Finger bekommt einen eigenen (siehe speichere_isolierten_finger).
     # bei_punkt_gesetzt(anzahl) kommt nach jedem Klick auf eine Fingerspitze,
     # bei_punkt_abgelehnt(abstand), wenn der zweite Punkt zu nah am ersten lag.
     path = Path(path)
@@ -308,4 +307,4 @@ def isolate_finger(path: str,
         finger_teile, finale_ausrichtung(schnitt["punkt"], schnitt["normale"], tiefster))
     zeige(plotter, finger_teile)
 
-    return speichere_isolierten_finger(path, finger_teile, ersetzen_erlaubt)
+    return speichere_isolierten_finger(path, finger_teile)

@@ -5,7 +5,11 @@ als eigenen Scan-Ordner unter 'vermessene_scans' ab:
       <scan_name>_vermessen.obj   Hand mit Textur + rote Flaechen + Zahlen
       <scan_name>_vermessen.mtl   (schreibt trimesh mit)
       material_*.png              (schreibt trimesh mit)
-      <scan_name>_vermessen.xlsx  Ergebnisliste
+      scan.json                   Name und Herkunft
+  <patient>/vermessene_scans/<scan_name>_vermessen.xlsx  Ergebnisliste
+
+Gibt es schon eine Vermessung dieses Scans, heisst die naechste
+<scan_name>_vermessen_2 usw.
 
 Der Aufbau folgt speichere_isolierten_finger() aus scan_laden_speichern.py und
 speichere_genesungsverlauf() aus heatmap3D.py: alle Geometrien landen in
@@ -13,6 +17,7 @@ EINER trimesh.Scene, ein einziges scene.export() schreibt OBJ + MTL +
 Texturbilder in den Zielordner.
 """
 
+import shutil
 from datetime import date
 from pathlib import Path
 
@@ -21,6 +26,7 @@ import pyvista as p_v
 import trimesh
 from PIL import Image
 import konstanten as k
+from logik.patientenordner import freier_scan_ordner, name_vorschlag, scan_info_schreiben
 
 def _flaches_material(tmesh: trimesh.Trimesh, farbe_rgb: tuple) -> None:
     # Repo-weites Rezept fuer "einfarbig ohne Vertex-Farben": ein winziges
@@ -193,15 +199,11 @@ def baue_zahl_fuer_messung(flaeche: p_v.PolyData, hand_mesh: p_v.PolyData,
 
 
 def vermessungs_ordner(scan_ordner: Path) -> tuple:
-    """Zielordner und Basisname fuer die gespeicherte Vermessung.
-    Ordnerstruktur wie ueberall im Repo: patient = scan_ordner.parent.parent"""
-    scan_ordner = Path(scan_ordner)
-    patienten_ordner = scan_ordner.parent.parent
-
-    ziel_name = scan_ordner.name + "_vermessen"
-    ziel_ordner = patienten_ordner / "vermessene_scans" / ziel_name
-
-    return ziel_ordner, ziel_name
+    """Zielordner und Basisname fuer eine neue Vermessung. Jedes Mal ein
+    freier Name, also nach dem Speichern nicht noch einmal aufrufen, sondern
+    den Ordner der gespeicherten .obj nehmen."""
+    ziel_ordner = freier_scan_ordner(scan_ordner, "vermessen")
+    return ziel_ordner, ziel_ordner.name
 
 
 def speichere_vermessung(aktuelle_teile: list, hand_mesh: p_v.PolyData,
@@ -215,7 +217,6 @@ def speichere_vermessung(aktuelle_teile: list, hand_mesh: p_v.PolyData,
         raise ValueError("Keine Messungen zum Speichern vorhanden.")
 
     ziel_ordner, ziel_name = vermessungs_ordner(scan_ordner)
-    ziel_ordner.mkdir(parents=True, exist_ok=True)
     save_path = ziel_ordner / f"{ziel_name}.obj"
 
     geometrien = {}
@@ -258,7 +259,15 @@ def speichere_vermessung(aktuelle_teile: list, hand_mesh: p_v.PolyData,
 
         geometrien[f"scan_teil_{i}"] = tmesh
 
-    trimesh.Scene(geometrien).export(str(save_path))
+    # Erst jetzt anlegen, oben kann noch etwas schiefgehen
+    ziel_ordner.mkdir(parents=True)
+    try:
+        trimesh.Scene(geometrien).export(str(save_path))
+        scan_info_schreiben(ziel_ordner, "vermessen", scan_ordner, name_vorschlag(ziel_ordner, "vermessen"))
+    except Exception:
+        # Ein halber Ordner wuerde als kaputter Scan in der Zeitleiste stehen
+        shutil.rmtree(ziel_ordner, ignore_errors=True)
+        raise
 
     print(f"Vermessung ({len(messungen)} Flaechen) gespeichert unter: {save_path}")
     return save_path

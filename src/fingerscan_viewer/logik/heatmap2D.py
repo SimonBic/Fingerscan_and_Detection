@@ -4,7 +4,6 @@ import trimesh
 import matplotlib.pyplot as plt
 
 from logik.draw_area_on_scan import lese_markierungsfarbe
-from logik.heatmap3D import finde_markierte_scans
 
 def punkt_abwickeln(punkt: np.ndarray) -> tuple:
     x, y, z = punkt
@@ -34,23 +33,20 @@ def flaeche_abwickeln(punkte_3d: np.ndarray) -> np.ndarray:
     return np.array([punkt_abwickeln(p) for p in punkte_3d])
 
 
-def heatmap_main(path: str):
-    # Erzeugt den 2D-'Genesungsverlauf' - eine abgewickelte Ansicht
-    # ALLER Untersuchungen desselben Patienten uebereinander, jede
-    # Markierung in ihrer eigenen, aus der Datei zurueckgelesenen
-    # Untersuchungs-Farbe. Wird zusaetzlich zur 3D-Ansicht erzeugt
-    # (baue_3d_genesungsverlauf) - z.B. fuer spaetere ML-Auswertung.
-    scan_ordner = Path(path)
-    patienten_ordner = scan_ordner.parent.parent
-
-    obj_dateien = finde_markierte_scans(patienten_ordner)
-    if not obj_dateien:
-        print("Keine markierten Scans fuer diesen Patienten gefunden.")
+def heatmap_main(patienten_ordner, eintraege, digitus):
+    # Erzeugt den 2D-'Genesungsverlauf' - eine abgewickelte Ansicht der
+    # gewaehlten Markierungen eines Fingers uebereinander, jede in ihrer
+    # eigenen, aus der Datei zurueckgelesenen Untersuchungs-Farbe.
+    # eintraege: [(obj_pfad, beschriftung)], beschriftung kommt in die Legende.
+    # Gespeichert je Digitus, sonst ueberschreibt ein Finger den anderen.
+    patienten_ordner = Path(patienten_ordner)
+    if not eintraege:
+        print("Keine markierten Scans fuer diesen Finger gewaehlt.")
         return None
 
     fig, ax = plt.subplots(figsize=(8, 10))
 
-    for obj_pfad in obj_dateien:
+    for obj_pfad, beschriftung in eintraege:
         try:
             flaeche_punkte = lade_markierung(obj_pfad)
             farbe_rgb = lese_markierungsfarbe(obj_pfad)
@@ -61,18 +57,18 @@ def heatmap_main(path: str):
         farbe_matplotlib = tuple(c / 255 for c in farbe_rgb)
         koordinaten_2d = flaeche_abwickeln(flaeche_punkte)
         ax.scatter(koordinaten_2d[:, 0], koordinaten_2d[:, 1],
-                   color=farbe_matplotlib, label=obj_pfad.parent.name, s=8, alpha=0.7)
+                   color=farbe_matplotlib, label=beschriftung, s=8, alpha=0.7)
 
     ax.set_xlabel("Bogenlaenge um den Finger (mm)")
     ax.set_ylabel("Hoehe entlang des Fingers (mm)")
-    ax.set_title("Genesungsverlauf - abgewickelte Markierungen")
+    ax.set_title(f"Genesungsverlauf D{digitus} - abgewickelte Markierungen")
     ax.legend()
     ax.set_aspect("equal")
     ax.grid(True, alpha=0.3)
 
     heatmap_ordner = patienten_ordner / "heatmap"
     heatmap_ordner.mkdir(exist_ok=True)
-    save_path = heatmap_ordner / "Genesungsverlauf.png"
+    save_path = heatmap_ordner / f"Genesungsverlauf_D{digitus}.png"
     plt.savefig(save_path, dpi=150)
     print(f"Plot gespeichert unter: {save_path}")
     # Kein plt.show(): das oeffnet ein blockierendes matplotlib-Fenster

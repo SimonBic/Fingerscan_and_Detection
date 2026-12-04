@@ -9,12 +9,8 @@ from PySide6.QtWidgets import (
     QMessageBox, 
     QLabel)
 import konstanten as k
+from logik.patientenordner import op_bezug
 
-
-def op_bezug(meta):
-    # Angaben ohne 'bezug' stammen aus der Zeit, als es nur post-OP gab
-    bezug = (meta or {}).get("bezug", "postOP")
-    return bezug if bezug in k.OP_BEZUG else "postOP"
 
 class UntersuchungDialog(QDialog):
     """Fragt Nummer der Untersuchung und Zeit nach der OP ab - beim Hinzufuegen

@@ -24,70 +24,88 @@ QPushButton {
     font-weight: 500;
 }
 
-QToolButton#patient_knopf {
+/* ---------- Patient oben links ---------- */
+QLabel#patient_name {
+    font-weight: 600;
+    background: transparent;
+}
+QFrame#patient_trenner {
+    color: #D8DEE6;
+}
+
+/* ---------- Verwaltungsleiste unten ----------
+   Eigene weisse Leiste ueber die ganze Fensterbreite, ohne runde Ecken.
+   Den blauen Strich darueber malt leisten_teiler.py, daran laesst sie sich
+   hochziehen. Die Untersuchungen trennt je ein grauer Strich mit Abstand zu
+   beiden Seiten, darunter steht jeweils ein Baum aus Piktogrammen. Die
+   Piktogramme haben dieselbe Farbe wie QPushButton, beim Hover nur ganz
+   hell blau, damit das Icon erkennbar bleibt. */
+QScrollArea#zeitleiste,
+QWidget#zeitleiste_inhalt {
+    background: #FFFFFF;
     border: none;
-    background: #F0F0F0;
-    border-radius: 8px;
-    font-size: 10px;
 }
-
-
-QToolButton#patient_knopf:hover { background: #E0E8F0; }
-/* Aussehen (Verlauf, blauer Rand, Hover) kommt vom allgemeinen
-   QPushButton oben. Hier nur, was fuer die 80px Breite noetig ist -
-   KEIN background/border setzen: ein #id-Selektor schlaegt
-   QPushButton:hover, der Hover-Effekt waere sonst weg. */
-QPushButton#untersuchung_knopf {
-    padding: 4px 2px;
-    font-size: 10px;
+QWidget#zeitleiste_baum {
+    background: transparent;
 }
-
-/* Icon-Knoepfe (Hand, Finger, Stift, Lineal, 3D/2D): gleicher Rahmen und
-   Verlauf wie QPushButton, aber beim Hover nur ganz hell blau statt des
-   dunklen Blaus - das Icon soll erkennbar bleiben. */
-QToolButton#pikto_knopf {
+QFrame#zeitleiste_trenner {
+    background: #B8C2CE;
+    border: none;
+}
+QFrame#zeitleiste_gruppe,
+QFrame#zeitleiste_gruppe QLabel {
+    background: transparent;
+    border: none;
+}
+QLabel#zeitleiste_kopf {
+    font-weight: 600;
+    color: #1F2937;
+}
+QLabel#zeitleiste_leer {
+    color: #6B7280;
+}
+QToolButton#leiste_pikto {
     background: qlineargradient(x1:0, y1:0, x2:0, y2:1,
                                 stop:0 #FFFFFF, stop:1 #EDF2F8);
     border: 2px solid #4A90D9;
-    border-radius: 10px;
-    padding: 0px;
+    border-radius: 0px;
+    padding: 2px 6px;
+    color: #1F2937;
 }
-QToolButton#pikto_knopf:hover {
+QToolButton#leiste_pikto:hover {
     background: #E3F0FC;
     border-color: #6AA8E8;
 }
-QToolButton#pikto_knopf:pressed {
+QToolButton#leiste_pikto:pressed {
     background: #C9E1F7;
     border-color: #3A73AD;
 }
-
-/* Das SVG ist der ganze Knopf - kein eigener Rahmen/Hintergrund */
-QToolButton#untersuchung_neu_knopf {
-    border: none;
-    background: transparent;
-    padding: 0px;
+/* Der Scan, der im aktiven Viewer zu sehen ist */
+QToolButton#leiste_pikto[geladen="true"] {
+    background: #D6E9FB;
+    border: 3px solid #1F5FA8;
 }
 
 QPushButton#overlay_button {
     border-radius: 0px;
 }
 
-
-QPushButton#hilfe_knopf {
-    
-    border-radius: 6px;
-    padding: 0px;
-    font-size: 18px;
-    font-weight: bold;
+/* D1 bis D5 beim Benennen eines isolierten Fingers und vor den Heatmaps.
+   Der gewaehlte Finger bleibt blau gedrueckt. */
+QPushButton#digitus_knopf {
+    font-size: 13px;
+    padding: 4px;
+}
+QPushButton#digitus_knopf:checked {
+    background: #4A90D9;
+    color: #FFFFFF;
+    border-color: #1F5FA8;
+}
+QLabel#heatmap_hinweis {
+    font-size: 13px;
+    color: #6B7280;
 }
 
-QPushButton#terminal_knopf {
-    
-    border-radius: 6px;
-    padding: 0px;
-    font-size: 10px;
-    font-weight: bold;
-}
 
 /* Knoepfe im Loesch-Dialog: rot fuer die beiden Wege, die Daten entfernen,
    gruen fuer den Rueckzieher. Hover und Pressed muessen hier mitstehen -
@@ -152,13 +170,21 @@ QFrame#viewer_kachel[aktiv="true"] {
     border-color: #4A90D9;
 }
 
-QToolButton#zahnrad_knopf {
+/* Anleitung, Terminalausgabe und Einstellungen oben rechts */
+QToolButton#kopf_knopf,
+QToolButton#kopf_knopf_terminal {
     border: none;
     background: transparent;
     color: #555555;
-    font-size: 28px;   /* das Zeichen ist in den meisten Schriften klein gezeichnet */
+    font-size: 28px;   /* das Zahnrad ist in den meisten Schriften klein gezeichnet */
 }
-QToolButton#zahnrad_knopf:hover {
+/* ">_" sind zwei Zeichen, in 28px passen sie nicht in die Knopfbreite */
+QToolButton#kopf_knopf_terminal {
+    font-size: 18px;
+    font-weight: bold;
+}
+QToolButton#kopf_knopf:hover,
+QToolButton#kopf_knopf_terminal:hover {
     color: #333333;
 }
 
@@ -242,6 +268,56 @@ QLabel#howto_titel {
     font-weight: 600;
 }
 
+/* ---------- Patientenauswahl ----------
+   Eine breite Spalte in der Mitte, von oben bis unten, ohne runde Ecken.
+   Alles darin muss durchsichtig sein, sonst malt die QWidget-Regel oben
+   es grau. */
+QFrame#patienten_spalte {
+    background: rgba(255, 255, 255, 0.92);
+    border: none;
+    border-left: 1px solid #D8DEE6;
+    border-right: 1px solid #D8DEE6;
+}
+QFrame#patienten_spalte QLabel {
+    background: transparent;
+    border: none;
+}
+QScrollArea#patienten_bereich,
+QScrollArea#patienten_bereich > QWidget,
+QWidget#patienten_raster {
+    background: transparent;
+}
+QLineEdit#patienten_suche {
+    background: #FFFFFF;
+    border: 1px solid #C7CDD4;
+    border-radius: 8px;
+    padding: 6px 10px;
+    font-size: 16px;
+}
+QLineEdit#patienten_suche:focus {
+    border-color: #4A90D9;
+}
+QLabel#patienten_hinweis {
+    font-size: 15px;
+    color: #6B7280;
+}
+QToolButton#patient_kachel {
+    background: qlineargradient(x1:0, y1:0, x2:0, y2:1,
+                                stop:0 #FFFFFF, stop:1 #EDF2F8);
+    border: 2px solid #4A90D9;
+    border-radius: 12px;
+    padding: 10px;
+    color: #1F2937;
+}
+QToolButton#patient_kachel:hover {
+    background: #E3F0FC;
+    border-color: #6AA8E8;
+}
+QToolButton#patient_kachel:pressed {
+    background: #C9E1F7;
+    border-color: #3A73AD;
+}
+
 /* Die Logansicht liegt in derselben Karte wie die Anleitung, soll aber als
    Textfeld erkennbar sein - deshalb hier ein eigener Rahmen und Hintergrund */
 QPlainTextEdit#terminal_inhalt {
@@ -306,6 +382,9 @@ def knopf_groessen_qss(prozent):
     return f"""
 QPushButton#seiten_knopf {{ font-size: {px(k.SEITEN_KNOPF_SCHRIFT, "links")}px; }}
 QCheckBox#anteil_checkbox {{ font-size: {px(k.ANTEIL_SCHRIFT, "links")}px; }}
-QToolButton#patient_knopf {{ font-size: {px(k.NAV_SCHRIFT, "nav")}px; }}
-QPushButton#untersuchung_knopf {{ font-size: {px(k.NAV_SCHRIFT, "nav")}px; }}
+QLabel#patient_name {{ font-size: {px(k.PATIENT_NAME_SCHRIFT, "links")}px; }}
+QToolButton#patient_kachel {{ font-size: {px(k.KACHEL_SCHRIFT, "nav")}px; }}
+QLabel#zeitleiste_kopf {{ font-size: {px(k.LEISTE_KOPF_SCHRIFT, "nav")}px; }}
+QLabel#zeitleiste_leer {{ font-size: {px(k.LEISTE_KOPF_SCHRIFT, "nav")}px; }}
+QToolButton#leiste_pikto {{ font-size: {px(k.LEISTE_SCHRIFT, "pikto")}px; }}
 """

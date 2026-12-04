@@ -4,14 +4,12 @@ import trimesh
 import pyvista as p_v
 from PIL import Image
 from scipy.spatial import cKDTree
-import re
 
-from logik.draw_area_on_scan import (
-    lese_markierungsfarbe,
-    extract_faces_of_hand)
+from logik.draw_area_on_scan import extract_faces_of_hand
 from scipy.sparse import csr_matrix
 from scipy.sparse.csgraph import connected_components
 import konstanten as k
+from logik.patientenordner import obj_datei, scan_info_schreiben
 
 
 
@@ -49,11 +47,6 @@ def rotationsmatrix_um_z_fuer_nagel_ausrichtung(normale: np.ndarray) -> np.ndarr
     return np.array([[c, -s, 0], [s, c, 0], [0, 0, 1]])
 
 
-def isolierte_scan_name_aus_markierung(markierungs_ordner_name: str) -> str:
-    #Leitet aus zb 'U1_isoliert_marked' den zugehoerigen isolierte_scans-Ordnernamen 'U1_isoliert' ab
-    return re.sub(r"_marked(_\d+)?$", "", markierungs_ordner_name)
-
-
 def lade_markierung(obj_pfad: Path) -> np.ndarray:
     geladen = trimesh.load(str(obj_pfad), process=False, split_objects=True)
 
@@ -69,42 +62,31 @@ def lade_markierung(obj_pfad: Path) -> np.ndarray:
     return geladen.vertices
 
 
-def bereiche_in_markierung(scan_ordner: Path) -> int:
-    #Zaehlt, aus wie vielen getrennten Stuecken die gespeicherte
-    #Markierung eines Scans besteht. Die Heatmaps rechnen bisher mit
-    #genau einem, deshalb wird damit vorher geprueft.
-    patienten_ordner = scan_ordner.parent.parent
-    name = scan_ordner.name
-    for obj_pfad in finde_markierte_scans(patienten_ordner):
-        if not obj_pfad.parent.name.startswith(name):
-            continue
-        try:
-            punkte = lade_markierung(obj_pfad)
-        except ValueError:
-            continue
-        if len(punkte) == 0:
-            continue
-        wolke = p_v.PolyData(punkte)
-        #Ueber den Abstand gruppieren: die Stuecke liegen weit
-        #auseinander, innerhalb eines Stuecks sind die Punkte dicht
-        baum = cKDTree(punkte)
-        paare = baum.query_pairs(r=1.0, output_type="ndarray")
-        if len(paare) == 0:
-            return len(punkte)
-        n = len(punkte)
-        matrix = csr_matrix((np.ones(len(paare)), (paare[:, 0], paare[:, 1])), shape=(n, n))
-        anzahl, label = connected_components(matrix + matrix.T, directed=False)
-        #Winzige Splitter nicht mitzaehlen
-        groessen = np.bincount(label)
-        return int((groessen >= 20).sum())
-    return 0
-
-
-def finde_markierte_scans(patienten_ordner: Path) -> list:
-    markierte_scans_ordner = patienten_ordner / "markierte_scans"
-    if not markierte_scans_ordner.is_dir():
-        return []
-    return sorted(markierte_scans_ordner.glob("*/*.obj"))
+def bereiche_in_markierung(markierungs_ordner: Path) -> int:
+    #Zaehlt, aus wie vielen getrennten Stuecken eine gespeicherte Markierung
+    #besteht. Die Heatmaps rechnen bisher mit genau einem, deshalb wird
+    #damit vorher geprueft.
+    obj_pfad = obj_datei(markierungs_ordner)
+    if obj_pfad is None:
+        return 0
+    try:
+        punkte = lade_markierung(obj_pfad)
+    except ValueError:
+        return 0
+    if len(punkte) == 0:
+        return 0
+    #Ueber den Abstand gruppieren: die Stuecke liegen weit
+    #auseinander, innerhalb eines Stuecks sind die Punkte dicht
+    baum = cKDTree(punkte)
+    paare = baum.query_pairs(r=1.0, output_type="ndarray")
+    if len(paare) == 0:
+        return len(punkte)
+    n = len(punkte)
+    matrix = csr_matrix((np.ones(len(paare)), (paare[:, 0], paare[:, 1])), shape=(n, n))
+    anzahl, label = connected_components(matrix + matrix.T, directed=False)
+    #Winzige Splitter nicht mitzaehlen
+    groessen = np.bincount(label)
+    return int((groessen >= 20).sum())
 
 
 
@@ -116,35 +98,11 @@ def baue_farbgruppen_aus_gewinner(aktueller_scan_mesh: p_v.PolyData, gewinner_pr
     return [(np.array(punkte), farbe) for farbe, punkte in punkte_pro_farbe.items()]
 
 
-def baue_3d_genesungsverlauf(aktueller_scan_mesh: p_v.PolyData, path: str) -> list:
-    scan_ordner = Path(path)
-    patienten_ordner = scan_ordner.parent.parent
- 
-    gewinner_pro_vertex = {}
-    for obj_pfad in finde_markierte_scans(patienten_ordner):
-        try:
-            punkte = lade_markierung(obj_pfad)
-            farbe_rgb = lese_markierungsfarbe(obj_pfad)
-        except ValueError as e:
-            print(f"Ueberspringe {obj_pfad.name}: {e}")
-            continue
- 
-        for p in punkte:
-            vertex_index = aktueller_scan_mesh.find_closest_point(p)
-            # 'finde_markierte_scans' liefert die Dateien sortiert
-            # (chronologisch, da U1/U2/... alphabetisch gleich sortiert) -
-            # ein spaeterer Eintrag ueberschreibt hier also IMMER einen
-            # frueheren fuer denselben Vertex
-            gewinner_pro_vertex[vertex_index] = farbe_rgb
- 
-    punkte_pro_farbe = {}
-    for vertex_index, farbe_rgb in gewinner_pro_vertex.items():
-        punkte_pro_farbe.setdefault(farbe_rgb, []).append(aktueller_scan_mesh.points[vertex_index])
- 
-    return [(np.array(punkte), farbe) for farbe, punkte in punkte_pro_farbe.items()]
- 
- 
-def speichere_genesungsverlauf(aktueller_scan_mesh: p_v.PolyData, aktuelle_teile: list, gewinner_pro_vertex: dict, path: str) -> Path:
+def speichere_genesungsverlauf(aktueller_scan_mesh: p_v.PolyData, aktuelle_teile: list,
+                               gewinner_pro_vertex: dict, path: str, digitus=None) -> Path:
+    #path ist der isolierte Finger, auf den alle Markierungen uebertragen
+    #wurden. Mit Digitus je Finger ein eigener Ordner, der neueste davon
+    #steht in der Zeitleiste.
     scan_ordner = Path(path)
     patienten_ordner = scan_ordner.parent.parent
  
@@ -187,11 +145,14 @@ def speichere_genesungsverlauf(aktueller_scan_mesh: p_v.PolyData, aktuelle_teile
  
     scene = trimesh.Scene(geometrien)
  
-    save_name = scan_ordner.name + "_genesungsverlauf"
+    finger = f"_D{digitus}" if digitus is not None else ""
+    save_name = f"{scan_ordner.name}{finger}_genesungsverlauf"
     ziel_ordner = patienten_ordner / "genesungsverlauf" / save_name
     ziel_ordner.mkdir(parents=True, exist_ok=True)
     save_path = ziel_ordner / f"{save_name}.obj"
     scene.export(str(save_path))
+    scan_info_schreiben(ziel_ordner, "genesungsverlauf", scan_ordner,
+                        f"3D-Verlauf D{digitus}" if digitus is not None else "3D-Verlauf", digitus)
  
     print(f"Genesungsverlauf gespeichert unter: {save_path}")
     return save_path
