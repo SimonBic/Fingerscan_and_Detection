@@ -10,6 +10,14 @@ LOGO_PFAD = ICON_ORDNER / "logo.png"
 HOWTO_ORDNER = Path(__file__).parent / "howto"
 HOWTO_DATEI = HOWTO_ORDNER / "anleitung.md"
 
+# Latin Modern Roman liegt im Repo und wird beim Start geladen. So sieht die
+# Software auf jedem Rechner gleich aus, auch wo die Schrift nicht installiert
+# ist. Lizenz: GUST Font License, liegt im selben Ordner.
+SCHRIFT_ORDNER = Path(__file__).parent.parent / "fonts"
+SCHRIFT_DATEIEN = ["lmroman10-regular.otf", "lmroman10-bold.otf",
+                   "lmroman10-italic.otf", "lmroman10-bolditalic.otf"]
+SCHRIFT_FAMILIE = "Latin Modern Roman"
+
 
 # ---------- Anleitung drucken ----------
 
@@ -171,11 +179,12 @@ LEISTE_GRUPPEN_ABSTAND = 16 # Luft links und rechts vom Strich zwischen zwei Unt
 LEISTE_TRENNER_BREITE = 2   # der Strich selbst
 LEISTE_RAND = 10            # Innenabstand der ganzen Leiste links und rechts
 VERWALTUNG_STRICH = 2       # blauer Strich zwischen Viewer und Leiste
-LEISTE_GRIFF_HOEHE = 8      # so hoch ist der Bereich, an dem man die Leiste hochzieht
-LEISTE_GRIFF_BREITE = 44    # blaue Lasche in der Mitte, damit man den Griff findet
-LEISTE_START_EBENEN = 2     # beim ersten Start so hoch, dass Original und eine Ebene darunter passen
-VIEWER_MIN_HOEHE = 220      # so klein darf der Viewer beim Hochziehen der Leiste hoechstens werden
-LEISTEN_HOEHE_SCHLUESSEL = "leisten_hoehe"
+LEISTE_KANTE_HOEHE = 18     # Streifen ueber der Leiste mit dem Pfeil-Knopf, der blaue Strich liegt unten
+LEISTE_PFEIL_BREITE = 48    # blaue Lasche mit dem Pfeil in der Mitte des Strichs
+LEISTE_OFFEN_ANTEIL = 0.38  # so viel der Fensterhoehe nimmt die offene Leiste ein
+LEISTE_ANIMATION_MS = 250   # so lange faehrt die Leiste zwischen klein und offen
+VIEWER_MIN_HOEHE = 220      # so viel bleibt dem Viewer mindestens, auch bei offener Leiste
+LEISTE_OFFEN_SCHLUESSEL = "leiste_offen"
 
 
 # ---------- Hinweisbereich ueber dem Viewer ----------

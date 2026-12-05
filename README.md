@@ -121,6 +121,7 @@ Ausführlichere Doku dazu liegt in `docs/`. Kurzfassung: pro Patient ein Ordner 
 - [trimesh](https://trimesh.org/) zum Laden von OBJ/MTL
 - [scipy](https://scipy.org/), [numpy](https://numpy.org/) für die Geometrie und Numerik
 - [matplotlib](https://matplotlib.org/) für den 2D-Genesungsverlauf
+- Schrift [Latin Modern Roman](http://www.gust.org.pl/projects/e-foundry/latin-modern/), liegt in `src/fonts/` und wird beim Start geladen, muss also nicht installiert sein. Lizenz: GUST Font License (`src/fonts/GUST-FONT-LICENSE.TXT`)
 
 Genaue Versionen in `requirements.txt`, bewusst fest gepinnt statt mit Mindestversionen, um Versionskonflikte zwischen verschiedenen Rechnern zu vermeiden.
 

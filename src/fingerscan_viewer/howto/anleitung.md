@@ -52,7 +52,7 @@ Unten über die ganze Breite steht die Zeitleiste: alle Untersuchungen des Patie
 
 Ein Klick auf ein Piktogramm lädt den Scan in den Viewer, das Piktogramm des gerade gezeigten Scans ist dunkler umrandet. Ganz rechts unter "Patient" mit dem Namen stehen 3D- und 2D-Heatmap des Patienten je Digitus sowie "Neue Untersuchung".
 
-Die Leiste lässt sich am blauen Strich (mit der Lasche in der Mitte) nach oben ziehen, dann sieht man mehr Ebenen des Baums. Passt der Baum nicht ganz hinein, kann die Leiste in beide Richtungen gescrollt werden. Die Höhe bleibt auch nach einem Neustart erhalten.
+Die Leiste hat zwei Größen. Klein zeigt sie nur die Überschriften und die oberste Reihe Piktogramme. Ein Klick auf den Pfeil "^" in der Mitte des blauen Strichs fährt sie hoch, dann nimmt sie gut ein Drittel des Fensters ein und zeigt den Baum darunter. Ein zweiter Klick macht sie wieder klein. Passt der Baum auch offen nicht ganz hinein, kann die Leiste in beide Richtungen gescrollt werden. Die zuletzt gewählte Größe bleibt nach einem Neustart erhalten.
 
 Bedeutung der Piktogramme (erscheinen erst, wenn der jeweilige Scan vorhanden ist):
 

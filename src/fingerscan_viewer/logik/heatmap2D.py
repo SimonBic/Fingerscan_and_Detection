@@ -2,8 +2,19 @@ from pathlib import Path
 import numpy as np
 import trimesh
 import matplotlib.pyplot as plt
+from matplotlib import font_manager
 
+import konstanten as k
 from logik.draw_area_on_scan import lese_markierungsfarbe
+
+# Dieselbe Schrift wie in der Oberflaeche, auch im gespeicherten Bild. Einmal
+# beim Laden anmelden, jedes weitere addfont legte sie doppelt in die Liste.
+# Fehlt ein Zeichen oder die ganze Schrift, springt DejaVu Serif ein.
+for _pfad in (k.SCHRIFT_ORDNER / name for name in k.SCHRIFT_DATEIEN):
+    if _pfad.is_file():
+        font_manager.fontManager.addfont(str(_pfad))
+PLOT_SCHRIFT = {"font.family": "serif", "font.serif": [k.SCHRIFT_FAMILIE, "DejaVu Serif"]}
+
 
 def punkt_abwickeln(punkt: np.ndarray) -> tuple:
     x, y, z = punkt
@@ -44,6 +55,11 @@ def heatmap_main(patienten_ordner, eintraege, digitus):
         print("Keine markierten Scans fuer diesen Finger gewaehlt.")
         return None
 
+    with plt.rc_context(PLOT_SCHRIFT):
+        return _heatmap_zeichnen(patienten_ordner, eintraege, digitus)
+
+
+def _heatmap_zeichnen(patienten_ordner, eintraege, digitus):
     fig, ax = plt.subplots(figsize=(8, 10))
 
     for obj_pfad, beschriftung in eintraege:

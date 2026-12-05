@@ -35,11 +35,12 @@ QFrame#patient_trenner {
 
 /* ---------- Verwaltungsleiste unten ----------
    Eigene weisse Leiste ueber die ganze Fensterbreite, ohne runde Ecken.
-   Den blauen Strich darueber malt leisten_teiler.py, daran laesst sie sich
-   hochziehen. Die Untersuchungen trennt je ein grauer Strich mit Abstand zu
-   beiden Seiten, darunter steht jeweils ein Baum aus Piktogrammen. Die
-   Piktogramme haben dieselbe Farbe wie QPushButton, beim Hover nur ganz
-   hell blau, damit das Icon erkennbar bleibt. */
+   Den blauen Strich darueber mit dem Pfeil-Knopf malt leisten_kante.py,
+   der Knopf schaltet zwischen klein und offen. Die Untersuchungen trennt
+   je ein grauer Strich mit Abstand zu beiden Seiten, darunter steht
+   jeweils ein Baum aus Piktogrammen. Die Piktogramme haben dieselbe Farbe
+   wie QPushButton, beim Hover nur ganz hell blau, damit das Icon
+   erkennbar bleibt. */
 QScrollArea#zeitleiste,
 QWidget#zeitleiste_inhalt {
     background: #FFFFFF;

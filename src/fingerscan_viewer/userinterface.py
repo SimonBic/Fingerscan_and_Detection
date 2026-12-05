@@ -516,9 +516,9 @@ class HauptFenster(UI_Aufbau_Mixin, QMainWindow):
         self.lade_main_menu()
         self.bildschirme.setCurrentWidget(self.hauptansicht)
         if neu_gebaut:
-            # Die Hoehe der Leiste laesst sich erst setzen, wenn der Splitter
-            # seine echte Groesse hat
-            QTimer.singleShot(0, self._leisten_hoehe_setzen)
+            # Die offene Leiste haengt an der Fensterhoehe, die steht erst
+            # nach dem Anzeigen fest
+            QTimer.singleShot(0, self._leiste_hoehe_anwenden)
         # Erst jetzt: vorher gibt es keinen Patienten, zu dem etwas fallen koennte
         self.setAcceptDrops(True)
         print(f"Patient {self.patient_ordner.name} opened")
@@ -1833,6 +1833,13 @@ class HauptFenster(UI_Aufbau_Mixin, QMainWindow):
         return np.array(picker.GetPickPosition())
 
     def eventFilter(self, obj, event):
+        # Neue Fensterhoehe: die offene Leiste bleibt beim selben Anteil.
+        # Nicht mitten in der Fahrt, die bringt sie ohnehin ans Ziel.
+        if obj is self.hauptansicht and event.type() == QEvent.Resize:
+            if not self._leiste_faehrt():
+                self._leiste_hoehe_anwenden()
+            return super().eventFilter(obj, event)
+
         # Der Filter haengt schon, bevor es den Viewer gibt, deshalb die
         # Knopfspalte ganz vorne abhandeln und nicht weiter unten nachfragen
         if obj is self.knopf_spalte:

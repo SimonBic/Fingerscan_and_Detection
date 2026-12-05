@@ -140,15 +140,19 @@ class Zeitleiste(QScrollArea):
             alt.hide()
             alt.deleteLater()
         self.setWidget(inhalt)
-
-        # Zuklappen geht nicht ganz: Ueberschrift und eine Reihe Piktogramme
-        # bleiben immer zu sehen
-        self.setMinimumHeight(self.hoehe_fuer_ebenen(1))
         self.markiere_geladen(self._geladen)
+
+    def setze_offen(self, offen):
+        # Klein ist nur die oberste Reihe zu sehen, dann ohne senkrechte
+        # Scrollleiste und wieder ganz nach oben. Offen darf gescrollt werden,
+        # wenn der Baum noch tiefer ist.
+        self.setVerticalScrollBarPolicy(Qt.ScrollBarAsNeeded if offen else Qt.ScrollBarAlwaysOff)
+        if not offen:
+            self.verticalScrollBar().setValue(0)
 
     def hoehe_fuer_ebenen(self, ebenen):
         # So hoch muss die Leiste sein, damit Ueberschrift und 'ebenen' Reihen
-        # Piktogramme ohne Scrollen passen
+        # Piktogramme ohne Scrollen passen. Mit 1 ist das die kleine Leiste.
         if not self._kopf_hoehe:
             probe = QLabel("U1")
             probe.setObjectName("zeitleiste_kopf")

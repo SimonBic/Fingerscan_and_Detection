@@ -1,4 +1,4 @@
-from PySide6.QtCore import Qt, QTimer, QFileSystemWatcher
+from PySide6.QtCore import Qt, QTimer, QFileSystemWatcher, QVariantAnimation, QEasingCurve, QAbstractAnimation
 from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import (
     QWidget,
@@ -20,7 +20,7 @@ from ui_unterklassen.hauptmenue.farbauswahl_widget import FarbAuswahlWidget
 from ui_unterklassen.hauptmenue.hinweis_label import HinweisLabel, HinweisBereich
 from ui_unterklassen.hauptmenue.viewer_raster import ViewerRaster
 from ui_unterklassen.hauptmenue.zeitleiste import Zeitleiste
-from ui_unterklassen.hauptmenue.leisten_teiler import LeistenTeiler
+from ui_unterklassen.hauptmenue.leisten_kante import LeistenKante
 
 
 class UI_Aufbau_Mixin:
@@ -34,20 +34,17 @@ class UI_Aufbau_Mixin:
         self.hauptansicht = zentral_widget
         self.bildschirme.addWidget(zentral_widget)
         # Oben Knopfspalte und Viewer, darunter ueber die ganze Fensterbreite
-        # die Verwaltungsleiste. Dazwischen der blaue Strich, an dem sich die
-        # Leiste hochziehen laesst.
+        # die Verwaltungsleiste. Dazwischen der blaue Strich mit dem
+        # Pfeil-Knopf, der die Leiste zwischen klein und offen umschaltet.
         zentral_layout = QVBoxLayout(zentral_widget)
         zentral_layout.setContentsMargins(0, 0, 0, 0)
         zentral_layout.setSpacing(0)
-        self.leisten_teiler = LeistenTeiler()
-        zentral_layout.addWidget(self.leisten_teiler)
         arbeitsbereich = QWidget()
-        arbeitsbereich.setMinimumHeight(k.VIEWER_MIN_HOEHE)
         haupt_layout = QHBoxLayout(arbeitsbereich)
         # Rechts und unten bringt die Viewer-Spalte ihren eigenen Rand mit
         rand_links, rand_oben, _, _ = haupt_layout.getContentsMargins()
         haupt_layout.setContentsMargins(rand_links, rand_oben, 0, 0)
-        self.leisten_teiler.addWidget(arbeitsbereich)
+        zentral_layout.addWidget(arbeitsbereich, stretch=1)
 
         self.knopf_spalte = QWidget()
         self.knopf_layout = QVBoxLayout(self.knopf_spalte)
@@ -302,11 +299,20 @@ class UI_Aufbau_Mixin:
         self.zeitleiste.bearbeiten.connect(self.untersuchung_bearbeiten)
         self.zeitleiste.loeschen.connect(self.scan_loeschen)
         self.zeitleiste.umbenennen.connect(self.scan_umbenennen)
-        self.leisten_teiler.addWidget(self.zeitleiste)
-        # Waechst das Fenster, bekommt der Viewer den Platz, nicht die Leiste
-        self.leisten_teiler.setStretchFactor(0, 1)
-        self.leisten_teiler.setStretchFactor(1, 0)
-        self.leisten_teiler.splitterMoved.connect(self._leisten_hoehe_merken)
+        self.leisten_kante = LeistenKante()
+        self.leisten_kante.umschalten.connect(self._leiste_umschalten)
+        zentral_layout.addWidget(self.leisten_kante)
+        zentral_layout.addWidget(self.zeitleiste)
+        # Nur zwei Hoehen: klein (Ueberschrift und eine Reihe Piktogramme) und
+        # offen (LEISTE_OFFEN_ANTEIL des Fensters). Dazwischen faehrt die
+        # Leiste weich, statt zu springen.
+        self._leiste_offen = self.einstellungen.value(k.LEISTE_OFFEN_SCHLUESSEL, False, type=bool)
+        self._leisten_animation = QVariantAnimation(self)
+        self._leisten_animation.setDuration(k.LEISTE_ANIMATION_MS)
+        self._leisten_animation.setEasingCurve(QEasingCurve.InOutCubic)
+        self._leisten_animation.valueChanged.connect(lambda wert: self.zeitleiste.setFixedHeight(int(wert)))
+        # Faellt die Fensterhoehe anders aus, muss die offene Leiste mitwachsen
+        zentral_widget.installEventFilter(self)
 
         # --- Buttons im Viewer, oben rechts ---
         self.overlay_buttons = []
@@ -406,21 +412,40 @@ class UI_Aufbau_Mixin:
         self.label_patient.setText(self.patient_ordner.name if self.patient_ordner else "")
         self.label_patient.setToolTip(str(self.patient_ordner) if self.patient_ordner else "")
 
-    def _leisten_hoehe_setzen(self):
-        # Wie hoch die Leiste zuletzt gezogen war, beim ersten Start so hoch,
-        # dass das Original und eine Ebene darunter zu sehen sind
-        try:
-            hoehe = int(self.einstellungen.value(k.LEISTEN_HOEHE_SCHLUESSEL, 0))
-        except (TypeError, ValueError):
-            hoehe = 0
-        if hoehe <= 0:
-            hoehe = self.zeitleiste.hoehe_fuer_ebenen(k.LEISTE_START_EBENEN)
-        gesamt = sum(self.leisten_teiler.sizes()) or self.leisten_teiler.height()
-        hoehe = max(self.zeitleiste.minimumHeight(), min(hoehe, gesamt - k.VIEWER_MIN_HOEHE))
-        self.leisten_teiler.setSizes([gesamt - hoehe, hoehe])
+    # ---------- Leiste unten: klein oder offen ----------
 
-    def _leisten_hoehe_merken(self, *_):
-        self.einstellungen.setValue(k.LEISTEN_HOEHE_SCHLUESSEL, self.leisten_teiler.sizes()[1])
+    def _leiste_ziel_hoehe(self):
+        # Klein: Ueberschrift und eine Reihe Piktogramme. Offen: ein fester
+        # Anteil des Fensters, der Viewer behaelt aber immer etwas Platz.
+        klein = self.zeitleiste.hoehe_fuer_ebenen(1)
+        if not self._leiste_offen:
+            return klein
+        gesamt = self.hauptansicht.height()
+        offen = round(gesamt * k.LEISTE_OFFEN_ANTEIL)
+        return max(klein, min(offen, gesamt - self.leisten_kante.height() - k.VIEWER_MIN_HOEHE))
+
+    def _leiste_umschalten(self):
+        self._leiste_offen = not self._leiste_offen
+        self.einstellungen.setValue(k.LEISTE_OFFEN_SCHLUESSEL, self._leiste_offen)
+        print("Bottom bar opened" if self._leiste_offen else "Bottom bar made small")
+        self._leiste_hoehe_anwenden(animiert=True)
+
+    def _leiste_hoehe_anwenden(self, animiert=False):
+        # Ohne animiert sofort, z.B. beim Start oder wenn das Fenster seine
+        # Groesse aendert
+        ziel = self._leiste_ziel_hoehe()
+        self.leisten_kante.setze_offen(self._leiste_offen)
+        self.zeitleiste.setze_offen(self._leiste_offen)
+        self._leisten_animation.stop()
+        if not animiert or not self.zeitleiste.isVisible():
+            self.zeitleiste.setFixedHeight(ziel)
+            return
+        self._leisten_animation.setStartValue(self.zeitleiste.height())
+        self._leisten_animation.setEndValue(ziel)
+        self._leisten_animation.start()
+
+    def _leiste_faehrt(self):
+        return self._leisten_animation.state() == QAbstractAnimation.Running
 
     def _seiten_widget_merken(self, widget, breite, hoehe=None):
         # Alles in der linken Spalte, was mit "Knoepfe links" mitwachsen soll.
@@ -473,3 +498,6 @@ class UI_Aufbau_Mixin:
             # Anzeigen ohnehin neu.
             self._patient_kopf_setzen()
             self._zeitleiste_aktualisieren()
+        # Die kleine Hoehe haengt an Schrift und Piktogrammen
+        if not self._leiste_faehrt():
+            self._leiste_hoehe_anwenden()

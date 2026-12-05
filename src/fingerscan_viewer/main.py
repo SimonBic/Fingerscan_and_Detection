@@ -16,10 +16,13 @@ starte_mitschnitt()
 from PySide6.QtWidgets import QApplication
 
 from theme import QSS
+from schriften import schriften_laden
 from userinterface import HauptFenster
  
 if __name__ == "__main__":
     app = QApplication(sys.argv)
+    # Vor dem Stylesheet, das verlangt die Schrift schon beim Namen
+    schriften_laden(app)
     app.setStyleSheet(QSS)
     fenster = HauptFenster()
     fenster.show()
