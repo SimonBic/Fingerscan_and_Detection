@@ -21,6 +21,7 @@ from ui_unterklassen.hauptmenue.viewer_raster import ViewerRaster
 from ui_unterklassen.hauptmenue.zeitleiste import Zeitleiste
 from ui_unterklassen.hauptmenue.leisten_kante import LeistenKante
 from ui_unterklassen.hauptmenue.seiten_leiste import SeitenKnopf, SeitenFeld, SeitenAbstand
+from ui_unterklassen.hauptmenue.kopf_knopf import IconKopfKnopf
 
 
 class UI_Aufbau_Mixin:
@@ -298,8 +299,9 @@ class UI_Aufbau_Mixin:
             ">_", "Hier sind die Terminalausgaben der Software nachzulesen",
             self.zeige_terminal_ausgabe, kopf_hoehe)
         self.terminal_knopf.setObjectName("kopf_knopf_terminal")
+        # Das Zahnrad als SVG, das Textzeichen sah unter Windows ganz anders aus
         self.button_einstellungen = self._kopf_knopf(
-            "⚙", "Einstellungen", self.einstellungen_oeffnen, kopf_hoehe)
+            None, "Einstellungen", self.einstellungen_oeffnen, kopf_hoehe, icon="einstellungen.svg")
         kopf_knoepfe = QHBoxLayout()
         kopf_knoepfe.setContentsMargins(0, 0, 0, 0)
         kopf_knoepfe.setSpacing(0)
@@ -414,11 +416,15 @@ class UI_Aufbau_Mixin:
         layout.setSpacing(0)
         return layout
 
-    def _kopf_knopf(self, text, tooltip, funktion, hoehe) -> QToolButton:
-        # Kleiner Knopf ohne Rahmen oben rechts, wie das Zahnrad
-        knopf = QToolButton()
-        knopf.setObjectName("kopf_knopf")
-        knopf.setText(text)
+    def _kopf_knopf(self, text, tooltip, funktion, hoehe, icon=None) -> QToolButton:
+        # Kleiner Knopf ohne Rahmen oben rechts, wie das Zahnrad. Mit icon ein
+        # SVG statt Text.
+        if icon:
+            knopf = IconKopfKnopf(icon, k.ZAHNRAD_ICON)
+        else:
+            knopf = QToolButton()
+            knopf.setObjectName("kopf_knopf")
+            knopf.setText(text)
         knopf.setToolTip(tooltip)
         knopf.setFixedSize(k.ZAHNRAD_BREITE, hoehe)
         knopf.clicked.connect(funktion)

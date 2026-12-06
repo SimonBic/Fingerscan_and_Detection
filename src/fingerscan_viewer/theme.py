@@ -231,7 +231,7 @@ QToolButton#kopf_knopf_terminal {
     border: none;
     background: transparent;
     color: #555555;
-    font-size: 28px;   /* das Zahnrad ist in den meisten Schriften klein gezeichnet */
+    font-size: 28px;   /* fuer das Fragezeichen, das Zahnrad ist ein SVG (kopf_knopf.py) */
 }
 /* ">_" sind zwei Zeichen, in 28px passen sie nicht in die Knopfbreite */
 QToolButton#kopf_knopf_terminal {

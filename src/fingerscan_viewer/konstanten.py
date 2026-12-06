@@ -124,6 +124,7 @@ NETZ_HINTERGRUND = "#F5F7FA"
 # ---------- Knoepfe ----------
 
 ZAHNRAD_BREITE = 36     # Zahnrad, Fragezeichen und >_ rechts neben dem Hinweistext
+ZAHNRAD_ICON = 21       # das SVG, so gross wie frueher das Zeichen bei 28px unter Linux
 
 # Einstellbare Knopfgroessen. Alle Groessen und Schriften unten gelten fuer
 # 100 % und werden mit dem eingestellten Wert der Gruppe multipliziert.

@@ -1,0 +1,62 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<!-- Zahnrad fuer die Einstellungen oben rechts, nachgezeichnet nach dem Zeichen aus DejaVu Sans, wie es
+     unter Linux erscheint. Als Textzeichen kaeme es aus einer Ersatzschrift und saehe unter Windows ganz
+     anders aus. 10 Zaehne, Ring mit Loch und Punkt in der Mitte. Die Farbe setzt der Knopf beim Malen
+     (kopf_knopf.py), hier steht nur das Grau der Textknoepfe daneben. -->
+<svg width="100" height="100" viewBox="0 0 100 100" version="1.1"
+     xmlns="http://www.w3.org/2000/svg">
+  <path style="fill:#555555;fill-rule:evenodd"
+        d="M 41.99 13.88
+           L 43.73 2.41
+           L 56.27 2.41
+           L 58.01 13.88
+           A 37.0 37.0 0 0 1 64.75 16.07
+           L 64.75 16.07
+           L 72.90 7.82
+           L 83.04 15.18
+           L 77.71 25.48
+           A 37.0 37.0 0 0 1 81.88 31.22
+           L 81.88 31.22
+           L 93.32 29.34
+           L 97.20 41.25
+           L 86.83 46.45
+           A 37.0 37.0 0 0 1 86.83 53.55
+           L 86.83 53.55
+           L 97.20 58.75
+           L 93.32 70.66
+           L 81.88 68.78
+           A 37.0 37.0 0 0 1 77.71 74.52
+           L 77.71 74.52
+           L 83.04 84.82
+           L 72.90 92.18
+           L 64.75 83.93
+           A 37.0 37.0 0 0 1 58.01 86.12
+           L 58.01 86.12
+           L 56.27 97.59
+           L 43.73 97.59
+           L 41.99 86.12
+           A 37.0 37.0 0 0 1 35.25 83.93
+           L 35.25 83.93
+           L 27.10 92.18
+           L 16.96 84.82
+           L 22.29 74.52
+           A 37.0 37.0 0 0 1 18.12 68.78
+           L 18.12 68.78
+           L 6.68 70.66
+           L 2.80 58.75
+           L 13.17 53.55
+           A 37.0 37.0 0 0 1 13.17 46.45
+           L 13.17 46.45
+           L 2.80 41.25
+           L 6.68 29.34
+           L 18.12 31.22
+           A 37.0 37.0 0 0 1 22.29 25.48
+           L 22.29 25.48
+           L 16.96 15.18
+           L 27.10 7.82
+           L 35.25 16.07
+           A 37.0 37.0 0 0 1 41.99 13.88
+           Z
+           M 24.50 50.00 A 25.5 25.5 0 1 0 75.50 50.00 A 25.5 25.5 0 1 0 24.50 50.00 Z
+           M 40.00 50.00 A 10.0 10.0 0 1 0 60.00 50.00 A 10.0 10.0 0 1 0 40.00 50.00 Z"/>
+</svg>
