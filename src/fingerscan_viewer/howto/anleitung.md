@@ -54,6 +54,8 @@ Ein Klick auf ein Piktogramm lädt den Scan in den Viewer, das Piktogramm des ge
 
 Die Leiste hat zwei Größen. Klein zeigt sie nur die Überschriften und die oberste Reihe Piktogramme. Ein Klick auf den Pfeil "^" in der Mitte des blauen Strichs fährt sie hoch, dann nimmt sie gut ein Drittel des Fensters ein und zeigt den Baum darunter. Ein zweiter Klick macht sie wieder klein. Passt der Baum auch offen nicht ganz hinein, kann die Leiste in beide Richtungen gescrollt werden. Die zuletzt gewählte Größe bleibt nach einem Neustart erhalten.
 
+Die Leiste links mit den Funktionen hat ebenfalls zwei Größen. Offen steht in jedem Feld links der Name und rechts das Icon. Ein Klick auf den Pfeil "‹" in der Mitte des blauen Strichs macht sie schmal, dann sind nur noch die Icons zu sehen und der Viewer bekommt mehr Platz. Fährt man mit der Maus über ein Icon, erscheint der Name. Der Pfeil "›" klappt die Leiste wieder auf. In den Untermenüs, z. B. beim Isolieren oder Vermessen, gibt es keine Icons, dort klappt die Leiste von selbst auf und der Pfeil ist grau. Zurück im Hauptmenü wird sie wieder schmal, wenn sie vorher schmal war. Auch diese Einstellung bleibt nach einem Neustart erhalten.
+
 Bedeutung der Piktogramme (erscheinen erst, wenn der jeweilige Scan vorhanden ist):
 
 - Hand -> originaler Scan

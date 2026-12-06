@@ -8,39 +8,20 @@ import vtk
 from PIL import Image 
 import konstanten as k
 from logik.patientenordner import freier_scan_ordner, name_vorschlag, scan_info_schreiben
+from logik.scan_laden_speichern import load_teilmeshe_mit_textur as scan_teile_laden
 
 
 
 
 
 def load_teilmeshe_mit_textur(obj_pfad: str):
-    geladen = trimesh.load(str(obj_pfad[0]), process=False)
- 
-    if isinstance(geladen, trimesh.Scene):
-        teile = list(geladen.geometry.values())
-    else:
-        teile = [geladen]
- 
-    ergebnis = []
-    for tmesh in teile:
-        if tmesh.visual.uv is None:
-            print(f"Teilmesh ohne UV-Koordinaten gefunden.")
-            continue
-
-        faces_vtk = np.hstack(
-            [np.full((len(tmesh.faces), 1), 3), tmesh.faces]
-        ).astype(np.int64)
- 
-        pv_mesh = p_v.PolyData(tmesh.vertices, faces_vtk)
-        pv_mesh.active_texture_coordinates = tmesh.visual.uv
-        pv_mesh = pv_mesh.compute_normals(point_normals=True, auto_orient_normals=True)
- 
-        bild_array = np.array(tmesh.visual.material.image.convert("RGB"))
-        tex = p_v.Texture(bild_array)
- 
-        ergebnis.append((pv_mesh, tex))
- 
-    return ergebnis
+    #obj_pfad ist die Liste der OBJs aus draw_main. Frueher stand hier ein
+    #eigener zweiter Lader, jetzt derselbe wie ueberall, damit auch das
+    #Einzeichnen den Speicher und den Zwischenspeicher nutzt. Wie bisher nur
+    #die Teile mit Textur, Teile mit Vertex-Farben liess dieser Lader weg.
+    teile = scan_teile_laden(Path(obj_pfad[0]).parent)
+    return [(pv_mesh, tex) for pv_mesh, tex in teile
+            if tex is not None and pv_mesh.active_texture_coordinates is not None]
  
 
 def p_v_flaeche_zu_farbigem_obj(flaeche, farbe_rgb, landmarken, save_path):

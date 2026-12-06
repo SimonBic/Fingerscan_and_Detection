@@ -114,6 +114,8 @@ Danach liegt ein **Symbol "Fingerscan Viewer"** auf dem Schreibtisch. **Beim all
 
 Ausführlichere Doku dazu liegt in `docs/`. Kurzfassung: pro Patient ein Ordner mit `originale_scans/`, `isolierte_scans/`, `markierte_scans/`, `heatmap/` und `pat_parameter/`.
 
+In jedem Scan-Ordner legt die Software beim ersten Öffnen die versteckte Datei `.fingerscan_zwischenspeicher.npz` an, damit der Scan danach schneller lädt. Sie lässt sich jederzeit löschen und wird bei Bedarf neu angelegt.
+
 ## Verwendete Pakete
 
 - [PySide6](https://doc.qt.io/qtforpython/) für die Oberfläche

@@ -1,8 +1,13 @@
 #Scans laden, anzeigen und isolierte Finger samt Schnittwerten speichern.
 #Kam frueher aus isolate_finger.py, wird aber auch von der Oberflaeche und
 #den Debug-Skripten gebraucht, die mit dem Isolieren nichts zu tun haben.
+#Damit das Laden schneller geht, fragt es zuerst den Speicher im RAM, dann
+#den Zwischenspeicher auf der Platte und erst danach die OBJ, siehe
+#scan_speicher.py.
 
 import shutil
+import threading
+import time
 
 import numpy as np
 import pyvista as p_v
@@ -12,24 +17,62 @@ from PIL import Image
 
 import konstanten as k
 from logik.patientenordner import freier_scan_ordner, name_vorschlag, scan_info_schreiben
+from logik.scan_speicher import (
+    AnzeigeTextur,
+    SPEICHER,
+    anzeige_textur_aus_datei,
+    kopien,
+    ladesperre,
+    zwischenspeicher_lesen,
+    zwischenspeicher_schreiben,
+    zwischenspeicher_vorhanden)
 
 
 # ---------- Laden und Anzeigen ----------
+
+def _ersatz_farbe(material) -> tuple:
+    farbe = getattr(material, "diffuse", None)
+    if farbe is None:
+        farbe = getattr(material, "main_color", [200, 200, 200, 255])
+    return tuple(int(c) for c in farbe[:3])
+
 
 def hole_textur_bild(material) -> Image.Image:
     # Manche Materialien haben kein Bild, nur eine Grundfarbe. Dann eben ein
     # einfarbiges Bild, damit das Teil trotzdem wie ein texturiertes laeuft.
     if material.image is not None:
         return material.image.convert("RGB")
-    farbe = getattr(material, "diffuse", None)
-    if farbe is None:
-        farbe = getattr(material, "main_color", [200, 200, 200, 255])
-    return Image.new("RGB", (8, 8), tuple(int(c) for c in farbe[:3]))
+    return Image.new("RGB", (8, 8), _ersatz_farbe(material))
+
+
+def _textur_aus_material(material, scan_ordner) -> AnzeigeTextur:
+    # Wie frueher p_v.Texture(np.array(hole_textur_bild(material))), nur
+    # darf die Textur fuer die Anzeige kleiner sein. trimesh merkt sich die
+    # Bilddatei, aus der holt to_array() spaeter die volle Aufloesung.
+    if material.image is None:
+        farbe = _ersatz_farbe(material)
+        return AnzeigeTextur(np.array(hole_textur_bild(material)),
+                             herkunft={"art": "farbe", "rgb": list(farbe)})
+    datei = material.image.info.get("file_path")
+    if datei and Path(datei).is_file():
+        datei = Path(datei)
+        try:
+            relativ = datei.resolve().relative_to(Path(scan_ordner).resolve()).as_posix()
+        except ValueError:
+            relativ = str(datei)
+        herkunft = {"art": "datei", "pfad": relativ}
+        if max(material.image.size) > k.ANZEIGE_TEXTUR_MAX:
+            return anzeige_textur_aus_datei(datei, herkunft)
+        return AnzeigeTextur(np.array(hole_textur_bild(material)), herkunft=herkunft)
+    # Woher das Bild kam, ist unbekannt: dann in voller Aufloesung wie
+    # frueher, und dieser Scan bekommt keinen Zwischenspeicher
+    return AnzeigeTextur(np.array(hole_textur_bild(material)))
 
 
 def load_teilmeshe_mit_textur(obj_pfad) -> list:
     # obj_pfad ist der Ordner. Je Teilmesh kommt (pv_mesh, tex) zurueck, tex
-    # ist None, wenn das Teil Vertex-Farben statt einer Textur hat.
+    # ist None, wenn das Teil Vertex-Farben statt einer Textur hat. Die
+    # Meshes gehoeren dem Aufrufer allein, er darf sie veraendern.
     obj_dateien = list(Path(obj_pfad).glob("*.obj"))
     if not obj_dateien:
         print(f"Keine OBJ-Datei gefunden in: {obj_pfad}")
@@ -37,7 +80,79 @@ def load_teilmeshe_mit_textur(obj_pfad) -> list:
     if len(obj_dateien) > 1:
         print(f"Mehrere OBJ-Dateien gefunden, nehme die erste: {obj_dateien}")
 
-    geladen = trimesh.load(str(obj_dateien[0]), process=False)
+    start = time.perf_counter()
+    # Solange hier geladen wird, faengt das Vorladen keinen neuen Scan an
+    _vordergrund_beginnt()
+    try:
+        roh, woher = _roh_laden(obj_dateien[0])
+    finally:
+        _vordergrund_endet()
+    ergebnis = kopien(roh)
+    print(f"Erfolgreich geladen: {obj_dateien[0].name}, {len(ergebnis)} Teile, "
+          f"{sum(teil.n_points for teil, _ in ergebnis)} Vertices gesamt "
+          f"({woher}, {time.perf_counter() - start:.2f} s).")
+    return ergebnis
+
+
+# Laedt gerade jemand im Vordergrund (Viewer, Isolieren), wartet das
+# Vorladen vor dem naechsten Scan, damit es dem nicht die Rechenzeit nimmt
+_vordergrund_schloss = threading.Lock()
+_vordergrund_anzahl = 0
+_vordergrund_frei = threading.Event()
+_vordergrund_frei.set()
+
+
+def _vordergrund_beginnt():
+    global _vordergrund_anzahl
+    with _vordergrund_schloss:
+        _vordergrund_anzahl += 1
+        _vordergrund_frei.clear()
+
+
+def _vordergrund_endet():
+    global _vordergrund_anzahl
+    with _vordergrund_schloss:
+        _vordergrund_anzahl -= 1
+        if _vordergrund_anzahl == 0:
+            _vordergrund_frei.set()
+
+
+def _obj_im_ordner(ordner):
+    # Dieselbe Wahl wie in load_teilmeshe_mit_textur, sonst laedt das
+    # Vorladen bei zwei OBJs im Ordner die falsche
+    obj_dateien = list(Path(ordner).glob("*.obj"))
+    return obj_dateien[0] if obj_dateien else None
+
+
+def _roh_laden(obj, vorladen=False):
+    # (roh, woher): die Vorlage aus dem Speicher, sonst aus dem
+    # Zwischenspeicher, sonst aus der OBJ. Die Vorlage nie selbst
+    # herausgeben, nur kopien(roh). Haelt das Schloss dieses Scans, laedt
+    # das Vorladen ihn gerade, wird hier gewartet statt doppelt gelesen.
+    with ladesperre(obj):
+        roh = SPEICHER.holen(obj)
+        if roh is not None:
+            return roh, "aus dem Speicher"
+        roh = zwischenspeicher_lesen(obj)
+        woher = "aus dem Zwischenspeicher"
+        if roh is None:
+            roh = _aus_obj_lesen(obj)
+            woher = "aus der OBJ"
+            if vorladen:
+                zwischenspeicher_schreiben(obj, roh)
+            else:
+                # Komprimieren dauert ein, zwei Sekunden, das soll das
+                # Anzeigen nicht aufhalten
+                threading.Thread(target=zwischenspeicher_schreiben, args=(obj, roh),
+                                 daemon=True, name="Zwischenspeicher schreiben").start()
+        SPEICHER.ablegen(obj, roh, verdraengen=not vorladen)
+        return roh, woher
+
+
+def _aus_obj_lesen(obj) -> list:
+    # Das eigentliche Lesen, genau wie es immer war. Nur die Textur kommt
+    # aus _textur_aus_material.
+    geladen = trimesh.load(str(obj), process=False)
     teile = list(geladen.geometry.values()) if isinstance(geladen, trimesh.Scene) else [geladen]
 
     ergebnis = []
@@ -54,7 +169,7 @@ def load_teilmeshe_mit_textur(obj_pfad) -> list:
         elif uv is not None and material is not None:
             pv_mesh.active_texture_coordinates = np.asarray(uv)
             try:
-                tex = p_v.Texture(np.array(hole_textur_bild(material)))
+                tex = _textur_aus_material(material, obj.parent)
             except Exception as e:
                 print("Fehler beim Laden der Textur:", repr(e))
                 continue
@@ -63,10 +178,70 @@ def load_teilmeshe_mit_textur(obj_pfad) -> list:
             continue
 
         ergebnis.append((pv_mesh.compute_normals(point_normals=True, auto_orient_normals=True), tex))
-
-    print(f"Erfolgreich geladen: {obj_dateien[0].name}, {len(ergebnis)} Teile, "
-          f"{sum(teil.n_points for teil, _ in ergebnis)} Vertices gesamt.")
     return ergebnis
+
+
+class Vorlader:
+    # Laedt beim Oeffnen eines Patienten seine Scans im Hintergrund in den
+    # Speicher und legt fehlende Zwischenspeicher an. Danach ist ein Klick
+    # in der Zeitleiste sofort da. Passt nicht mehr in den Speicher, wird
+    # nur noch der Zwischenspeicher angelegt.
+
+    def __init__(self):
+        self._stopp = None
+
+    def starten(self, scan_ordner):
+        self.stoppen()
+        stopp = threading.Event()
+        self._stopp = stopp
+        threading.Thread(target=self._laufen, args=(list(scan_ordner), stopp),
+                         daemon=True, name="Scans vorladen").start()
+
+    def stoppen(self):
+        # Nicht warten: der laufende Scan wird noch fertig gelesen, danach
+        # hoert der Faden von selbst auf
+        if self._stopp is not None:
+            self._stopp.set()
+            self._stopp = None
+
+    @staticmethod
+    def _laufen(scan_ordner, stopp):
+        start = time.perf_counter()
+        geladen = 0
+        for ordner in scan_ordner:
+            # Laedt der Viewer gerade, erst danach weiter
+            _vordergrund_frei.wait()
+            if stopp.is_set():
+                print("Preloading stopped, the patient was closed")
+                return
+            obj = _obj_im_ordner(ordner)
+            if obj is None:
+                continue
+            try:
+                if SPEICHER.enthaelt(obj):
+                    # Schon im Speicher, z.B. gerade im Viewer geoeffnet.
+                    # Fehlt nur noch der Zwischenspeicher, aus der Vorlage schreiben.
+                    if not zwischenspeicher_vorhanden(obj):
+                        roh = SPEICHER.holen(obj)
+                        if roh is not None:
+                            zwischenspeicher_schreiben(obj, roh)
+                    continue
+                if not SPEICHER.platz_fuer_mehr():
+                    # Speicher voll: wenigstens den Zwischenspeicher anlegen
+                    if not zwischenspeicher_vorhanden(obj):
+                        with ladesperre(obj):
+                            zwischenspeicher_schreiben(obj, _aus_obj_lesen(obj))
+                    continue
+                _roh_laden(obj, vorladen=True)
+                # Nur zaehlen, was wirklich im Speicher liegt, ohne Platz
+                # bleibt es beim Zwischenspeicher
+                geladen += SPEICHER.enthaelt(obj)
+            except Exception as e:
+                # Ein kaputter Scan soll die anderen nicht aufhalten
+                print(f"Preloading {Path(ordner).name} failed, it loads normally when clicked: {e!r}")
+            time.sleep(k.VORLADEN_PAUSE_S)
+        print(f"Preloading done: {geladen} of {len(scan_ordner)} scan(s) in memory after "
+              f"{time.perf_counter() - start:.1f} s, {SPEICHER.belegt_mb():.0f} MB used")
 
 
 def rendere_teile(plotter, teile: list) -> None:

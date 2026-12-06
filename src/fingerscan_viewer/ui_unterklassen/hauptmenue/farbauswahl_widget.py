@@ -1,7 +1,9 @@
 from PySide6.QtWidgets import QWidget, QVBoxLayout, QGridLayout, QLabel, QSlider, QPushButton
 from PySide6.QtCore import Qt
 
+import konstanten as k
 from logik.farberkennung import erzeuge_farbpalette
+from ui_unterklassen.hauptmenue.seiten_leiste import SeitenKnopf
 
 
 class FarbAuswahlWidget(QWidget):
@@ -9,29 +11,36 @@ class FarbAuswahlWidget(QWidget):
         super().__init__(parent)
         self.farbe = standard_farbe
 
+        # Die Pipette geht wie die Felder der Leiste links bis zum Rand,
+        # Vorschau, Regler und Farbfelder halten etwas Abstand
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
+        oben = QVBoxLayout()
+        oben.setContentsMargins(k.SEITEN_TEXT_RAND, 0, k.SEITEN_TEXT_RAND, 6)
+        layout.addLayout(oben)
 
         self.vorschau = QLabel()
-        self.vorschau.setFixedSize(192, 40)
-        layout.addWidget(self.vorschau)
+        self.vorschau.setFixedHeight(40)
+        oben.addWidget(self.vorschau)
 
         self.slider_r = self._baue_slider("red")
         self.slider_g = self._baue_slider("green")
         self.slider_b = self._baue_slider("blue")
         for slider in (self.slider_r, self.slider_g, self.slider_b):
-            layout.addWidget(slider)
+            oben.addWidget(slider)
             slider.valueChanged.connect(self._slider_geaendert)
 
-        self.button_pipette = QPushButton("Pipette (Farbe vom Scan)")
-        self.button_pipette.setFixedSize(192, 40)
+        # Ein Feld wie die Knoepfe der Leiste links, die Groesse setzt das HauptFenster
+        self.button_pipette = SeitenKnopf("Pipette (Farbe vom Scan)")
         layout.addWidget(self.button_pipette)
 
         farb_grid = QGridLayout()
         farb_grid.setSpacing(2)
+        farb_grid.setContentsMargins(k.SEITEN_TEXT_RAND, 6, k.SEITEN_TEXT_RAND, 6)
         for i, farbe in enumerate(erzeuge_farbpalette(50)):
             swatch = QPushButton()
-            swatch.setFixedSize(16, 16)
+            # 14 statt 16, dann passen zehn nebeneinander samt Rand in die Leiste
+            swatch.setFixedSize(14, 14)
             swatch.setStyleSheet(f"background-color: {farbe}; border: 1px solid #888; border-radius: 2px;")
             swatch.clicked.connect(lambda checked=False, f=farbe: self.setze_farbe(f))
             farb_grid.addWidget(swatch, i // 10, i % 10)

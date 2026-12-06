@@ -123,8 +123,6 @@ NETZ_HINTERGRUND = "#F5F7FA"
 
 # ---------- Knoepfe ----------
 
-KNOPF_BREITE = 192
-KNOPF_HOEHE = 108
 ZAHNRAD_BREITE = 36     # Zahnrad, Fragezeichen und >_ rechts neben dem Hinweistext
 
 # Einstellbare Knopfgroessen. Alle Groessen und Schriften unten gelten fuer
@@ -145,11 +143,25 @@ ANTEIL_SCHRIFT = 12         # Checkbox "Anteil an der Fingerflaeche" links
 SEITENSPALTE_MAX_ANTEIL = 0.3
 
 
+# ---------- Leiste links ----------
+# Felder direkt untereinander, links der Name, rechts das Icon. Schmal ist
+# jedes Feld so breit wie hoch, dann bleibt nur das Icon. Alles waechst mit
+# "Knöpfe links".
+
+SEITEN_FELD_BREITE = 180
+SEITEN_FELD_HOEHE = 60
+SEITEN_ICON = 30            # Icon mittig im Quadrat rechts im Feld
+SEITEN_TEXT_RAND = 10       # links vom Text, halb so viel zwischen Text und Icon
+SEITEN_RAHMEN = 2           # Randstaerke der Felder, wie border in theme.py
+SEITEN_RAND = 10            # Abstand oben und unten in der Leiste, seitlich gehen die Felder bis zum Rand
+SEITEN_GRUPPEN_ABSTAND = 12 # vor der Farbwahl in den Untermenues
+SEITEN_PATIENT_ABSTAND = 120  # zwischen 'Patient wechseln' und den Funktionen, wird es eng, schrumpft er bis auf ein Zehntel
+SEITENLEISTE_OFFEN_SCHLUESSEL = "seitenleiste_offen"
+
+
 # ---------- Patient oben links ----------
 
-PATIENT_KOPF_ICON = 40          # Avatar neben dem Namen, waechst mit "links"
-PATIENT_NAME_SCHRIFT = 16
-PATIENT_WECHSELN_HOEHE = 56     # flacher als die Funktionsknoepfe darunter
+PATIENT_NAME_SCHRIFT = 16       # Name im obersten Feld der Leiste links
 
 
 # ---------- Patientenauswahl ----------
@@ -250,6 +262,31 @@ OP_BEZUG = {
     "postOP": ("nach OP", "postOP", "postOP"),
     "praeOP": ("vor OP",  "präOP",  "praeOP"),
 }
+
+
+# ---------- Scans schneller laden ----------
+
+# Nach dem ersten Oeffnen liegt die fertig aufbereitete Geometrie eines Scans
+# zusaetzlich als komprimierte Rohdaten in seinem Ordner. Eine OBJ ist reiner
+# Text, an einem grossen Scan dauert das Lesen ~4 s, die Rohdaten ~0,3 s.
+# Aendert sich OBJ oder MTL, wird die Datei neu angelegt. Wird am Laden
+# etwas geaendert, die Version hochzaehlen, dann gelten alle alten nicht mehr.
+ZWISCHENSPEICHER_DATEI = ".fingerscan_zwischenspeicher.npz"
+ZWISCHENSPEICHER_VERSION = 1
+
+# Die Texturen der Scanner haben 8192 x 8192 Pixel. Der Viewer bekommt
+# hoechstens diese Kantenlaenge, das spart beim Laden und auf der
+# Grafikkarte drei Viertel. Speichern, Farberkennung, Pipette und
+# Stift-Erkennung nehmen weiter die volle Aufloesung aus der Bilddatei.
+ANZEIGE_TEXTUR_MAX = 4096
+
+# Geladene Scans bleiben im Arbeitsspeicher, beim Oeffnen eines Patienten
+# werden seine Scans im Hintergrund vorgeladen. Hoechstens so viel, ein
+# grosser Hand-Scan braucht etwa 150 MB.
+SCAN_SPEICHER_MAX_MB = 1500
+# Pause zwischen zwei vorgeladenen Scans, damit die Oberflaeche dabei
+# fluessig bleibt
+VORLADEN_PAUSE_S = 0.2
 
 
 # ---------- Markierungen und Heatmap ----------

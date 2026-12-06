@@ -9,9 +9,72 @@ QMainWindow, QWidget {
     font-family: "Latin Modern Roman", "CMU Serif", serif;
 }
 
+/* ---------- Leiste links ----------
+   Weiss und buendig am Fensterrand, den blauen Strich mit dem Pfeil malt
+   leisten_kante.py. Die Felder sind so breit wie die Leiste und liegen
+   direkt untereinander, flach weiss mit einer blauen Linie dazwischen, beim
+   Ueberfahren hellblau wie die Piktogramme der Zeitleiste. Die Linie oben
+   malt das Feld selbst (seiten_leiste.py), und nur wenn kein Feld direkt
+   darueber liegt, sonst laegen zwei Linien aufeinander. Die #id-Regeln
+   schlagen QPushButton:hover und :disabled weiter unten, deshalb stehen
+   hier alle Zustaende. */
 QWidget#knopf_spalte {
     background-color: #FFFFFF;
-    border-right: 1px solid #D8DEE6;
+}
+/* Die Container der Untermenues, Schieberegler und Checkbox sonst grau wie
+   QWidget oben. ".QWidget" trifft nur genau QWidget, nicht die Felder. */
+QWidget#knopf_spalte .QWidget,
+QWidget#knopf_spalte QSlider,
+QWidget#knopf_spalte QCheckBox,
+QWidget#seiten_farbwahl {
+    background: transparent;
+}
+QPushButton#seiten_knopf {
+    background: #FFFFFF;
+    color: #1F2937;
+    border-style: solid;
+    border-color: #4A90D9;
+    border-width: 0px 0px 2px 0px;
+    border-radius: 0px;
+    padding: 0px;
+}
+QPushButton#seiten_knopf:hover {
+    background: #E3F0FC;
+    color: #1F2937;
+    border-color: #6AA8E8;
+}
+QPushButton#seiten_knopf:pressed {
+    background: #C9E1F7;
+    color: #1F2937;
+    border-color: #3A73AD;
+}
+QPushButton#seiten_knopf:disabled {
+    background: #EDEFF2;
+    color: #A0A6AE;
+    border-color: #C7CDD4;
+}
+/* 'Patient wechseln' ohne Linie oben und unten, siehe SeitenKnopf.ohne_linie */
+QPushButton#seiten_knopf[ohne_linie="true"] {
+    border-width: 0px;
+}
+/* Der Name des Patienten ist nur eine Anzeige: kein Rahmen, kein
+   Hintergrund, auch nicht beim Ueberfahren */
+QPushButton#patient_feld {
+    background: transparent;
+    color: #1F2937;
+    border: none;
+    border-radius: 0px;
+    padding: 0px;
+    font-weight: 600;
+}
+QPushButton#patient_feld:disabled {
+    color: #A0A6AE;
+}
+/* Beschriftung der Schieberegler in den Untermenues. Ohne eigene Regel
+   kaemen die 25px aus QLabel unten und die Leiste wuerde breiter. */
+QLabel#seiten_text {
+    font-size: 14px;
+    background: transparent;
 }
 
 QPushButton {
@@ -22,15 +85,6 @@ QPushButton {
     border-radius: 10px;
     padding: 8px;
     font-weight: 500;
-}
-
-/* ---------- Patient oben links ---------- */
-QLabel#patient_name {
-    font-weight: 600;
-    background: transparent;
-}
-QFrame#patient_trenner {
-    color: #D8DEE6;
 }
 
 /* ---------- Verwaltungsleiste unten ----------
@@ -211,6 +265,7 @@ QCheckBox#anteil_checkbox {
     font-size: 12px;
     color: #1F2937;
     spacing: 6px;
+    padding: 8px 10px;
 }
 QCheckBox#anteil_checkbox:disabled {
     color: #A0A6AE;
@@ -383,7 +438,8 @@ def knopf_groessen_qss(prozent):
     return f"""
 QPushButton#seiten_knopf {{ font-size: {px(k.SEITEN_KNOPF_SCHRIFT, "links")}px; }}
 QCheckBox#anteil_checkbox {{ font-size: {px(k.ANTEIL_SCHRIFT, "links")}px; }}
-QLabel#patient_name {{ font-size: {px(k.PATIENT_NAME_SCHRIFT, "links")}px; }}
+QPushButton#patient_feld {{ font-size: {px(k.PATIENT_NAME_SCHRIFT, "links")}px; }}
+QLabel#seiten_text {{ font-size: {px(k.SEITEN_KNOPF_SCHRIFT, "links")}px; }}
 QToolButton#patient_kachel {{ font-size: {px(k.KACHEL_SCHRIFT, "nav")}px; }}
 QLabel#zeitleiste_kopf {{ font-size: {px(k.LEISTE_KOPF_SCHRIFT, "nav")}px; }}
 QLabel#zeitleiste_leer {{ font-size: {px(k.LEISTE_KOPF_SCHRIFT, "nav")}px; }}

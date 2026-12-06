@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<!-- Pfeil zurueck im U-Bogen fuer "Patient wechseln" (zurueck zur Patientenauswahl) in der Leiste links,
+     gleiches Blau wie die anderen Icons. Spitze nach links, der Schaft (12 breit) laeuft rechts im Bogen
+     nach unten und wieder nach links. Der duenne Rand in derselben Farbe rundet die Ecken leicht ab. -->
+<svg width="74" height="70" viewBox="-1 -1 74 70" version="1.1"
+     xmlns="http://www.w3.org/2000/svg">
+  <path style="fill:#4a90d9;stroke:#4a90d9;stroke-width:2;stroke-linejoin:round"
+        d="M 0 18
+           L 22 0
+           L 22 12
+           L 50 12
+           A 22 22 0 0 1 72 34
+           L 72 46
+           A 22 22 0 0 1 50 68
+           L 7 68
+           L 7 56
+           L 50 56
+           A 10 10 0 0 0 60 46
+           L 60 34
+           A 10 10 0 0 0 50 24
+           L 22 24
+           L 22 36
+           Z"/>
+</svg>

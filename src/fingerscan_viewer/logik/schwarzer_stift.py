@@ -232,12 +232,19 @@ def _direkt(funktion):
     return funktion()
 
 
-def strich_maske_aus_ansichten(plotter, fein, diagnose_ordner=None, hauptthread=_direkt):
+def strich_maske_aus_ansichten(plotter, fein, diagnose_ordner=None, hauptthread=_direkt,
+                               volle_texturen=None):
     # Nimmt den Finger im laufenden Viewer von allen Seiten auf und
     # markiert jedes Face, das im gefilterten Bild schwarz ist.
     #
     #hauptthread fuehrt eine Funktion im Hauptthread aus. Laeuft die Suche
     #im Hintergrund, darf nur der Hauptthread den Plotter anfassen.
+    #
+    #volle_texturen: {Name des Scan-Schauspielers: Textur in voller
+    #Aufloesung}. Der Viewer zeigt die Scans verkleinert, die Schwelle ist
+    #aber an Aufnahmen in voller Aufloesung eingemessen. Fuer die Dauer der
+    #Aufnahmen kommt deshalb die volle Textur hinein.
+    volle_texturen = volle_texturen or {}
     mittelpunkt = np.array(fein.center)
 
     normalen = np.asarray(
@@ -254,6 +261,12 @@ def strich_maske_aus_ansichten(plotter, fein, diagnose_ordner=None, hauptthread=
         #Nur die Fingermeshes, erkannt am Namen aus rendere_teile. Sonst kaemen Text und alte Markierungen mit ins Bild.
         scan_schauspieler = [a for name, a in plotter.renderer.actors.items()
                              if str(name).startswith(k.SCAN_TEIL_NAME)]
+        #Volle Aufloesung fuer die Aufnahmen, die alte Textur merken
+        getauscht = []
+        for name, a in plotter.renderer.actors.items():
+            if name in volle_texturen:
+                getauscht.append((a, a.texture))
+                a.texture = volle_texturen[name]
         #Nichts mit dem Namen gefunden, dann wie frueher alle nehmen statt ein leeres Bild aufzunehmen
         scan_schauspieler = scan_schauspieler or list(plotter.renderer.actors.values())
         #Alles andere samt bisheriger Sichtbarkeit merken, damit es nachher wieder so aussieht
@@ -271,10 +284,11 @@ def strich_maske_aus_ansichten(plotter, fein, diagnose_ordner=None, hauptthread=
             a.SetVisibility(False)
         _eingabe_sperren(plotter, True)
         #Die Werte braucht spaeter die Schleife und das Aufraeumen
-        return kamera_vorher, hintergrund_vorher, scan_schauspieler, id_schauspieler, andere
+        return kamera_vorher, hintergrund_vorher, scan_schauspieler, id_schauspieler, andere, getauscht
 
     #Vorbereitung im Hauptthread ausfuehren und die Werte zurueckholen
-    kamera_vorher, hintergrund_vorher, scan_schauspieler, id_schauspieler, andere = hauptthread(vorbereiten)
+    (kamera_vorher, hintergrund_vorher, scan_schauspieler, id_schauspieler,
+     andere, getauscht) = hauptthread(vorbereiten)
 
     strich = np.zeros(fein.n_cells, dtype=bool)
     gesehen = np.zeros(fein.n_cells, dtype=bool)
@@ -284,6 +298,9 @@ def strich_maske_aus_ansichten(plotter, fein, diagnose_ordner=None, hauptthread=
         plotter.remove_actor(id_schauspieler)
         for schauspieler in scan_schauspieler:
             schauspieler.SetVisibility(True)
+        #Wieder die Anzeige-Textur, die volle braucht nur die Erkennung
+        for schauspieler, textur in getauscht:
+            schauspieler.texture = textur
         #Text, Kugeln usw. wieder so sichtbar wie vorher
         for a, war_sichtbar in andere:
             a.SetVisibility(war_sichtbar)
@@ -446,8 +463,14 @@ def markiere_strich(plotter, teile, diagnose_ordner=None, hauptthread=_direkt):
     # Unterteilen, damit ein Dreieck nur wenige Pixel gross ist 
     fein = ganz.subdivide(k.STIFT_UNTERTEILUNGEN, subfilter="linear")
 
+    # Texturen in voller Aufloesung schon hier im Hintergrund bauen, das
+    # Entpacken dauert. Der Name ist derselbe, den rendere_teile vergibt.
+    volle_texturen = {f"{k.SCAN_TEIL_NAME}_{mesh.memory_address}": tex.volle_textur()
+                      for mesh, tex in mit_bild if getattr(tex, "verkleinert", False)}
+
     #hauptthread nur durchreichen, gebraucht wird er erst bei den Aufnahmen
-    strich, bericht = strich_maske_aus_ansichten(plotter, fein, diagnose_ordner, hauptthread)
+    strich, bericht = strich_maske_aus_ansichten(plotter, fein, diagnose_ordner, hauptthread,
+                                                 volle_texturen)
 
     if not strich.any():
         return [], bericht

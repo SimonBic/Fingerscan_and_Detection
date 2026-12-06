@@ -54,7 +54,9 @@ from logik.scan_laden_speichern import (
     rendere_teile,
     load_teilmeshe_mit_textur,
     lade_isolate_finger_parameter,
-    speichere_isolate_finger_parameter)
+    speichere_isolate_finger_parameter,
+    Vorlader)
+from logik.scan_speicher import SPEICHER, volles_bild_vergessen
 from logik.draw_area_on_scan import (
     draw_main, 
     save_drawn_area, 
@@ -77,6 +79,7 @@ from logik.patientenordner import (
     untersuchungen_sammeln,
     untersuchung_meta,
     untersuchung_text,
+    heatmaps_je_digitus,
     meta_ordner,
     scan_info,
     scan_info_aendern,
@@ -156,6 +159,8 @@ class HauptFenster(UI_Aufbau_Mixin, QMainWindow):
         self._genesungsverlauf_mesh_fuer_klick = None
         self._anleitung_fenster = None
         self._terminal_fenster = None
+        # Laedt beim Oeffnen eines Patienten seine Scans im Hintergrund vor
+        self._vorlader = Vorlader()
         # Rechnungen im Hintergrund (Finger isolieren), siehe _im_hintergrund
         self._hauptthread = HauptthreadAufruf(self)
         self._arbeiter = None
@@ -513,6 +518,7 @@ class HauptFenster(UI_Aufbau_Mixin, QMainWindow):
         self._patient_kopf_setzen()
         self.setWindowTitle(f"Fingerscan-Viewer · {self.patient_ordner.name}")
         self._zeitleiste_aktualisieren()
+        self._vorladen_starten()
         self.lade_main_menu()
         self.bildschirme.setCurrentWidget(self.hauptansicht)
         if neu_gebaut:
@@ -544,8 +550,31 @@ class HauptFenster(UI_Aufbau_Mixin, QMainWindow):
         for kachel in self.viewer_raster.kacheln:
             kachel.leeren()
         self.patient_ordner = None
+        # Die vorgeladenen Scans gehoeren zum alten Patienten, Platz frei machen
+        self._vorlader.stoppen()
+        SPEICHER.leeren()
+        volles_bild_vergessen()
         self._zeitleiste_aktualisieren()
         self.setAcceptDrops(False)
+
+    def _vorladen_starten(self):
+        # Die Scans des Patienten im Hintergrund in den Speicher laden, dann
+        # ist ein Klick in der Zeitleiste sofort da. Zuerst die neueste
+        # Untersuchung, darin Original und isolierte Finger vor Markierungen
+        # und Vermessungen. Was nicht mehr in den Speicher passt, bekommt
+        # wenigstens seinen Zwischenspeicher auf der Platte.
+        reihenfolge = {"original": 0, "isoliert": 1, "markiert": 2, "vermessen": 3}
+        struktur = untersuchungen_sammeln(self.patient_ordner)
+
+        def neueste_zuerst(eintrag):
+            nummer = untersuchung_meta(eintrag[1]).get("nummer")
+            return (nummer is None, -(nummer or 0), eintrag[0])
+        ordner = []
+        for _, scans in sorted(struktur.items(), key=neueste_zuerst):
+            ordner += [s.pfad for s in sorted(scans, key=lambda s: (reihenfolge.get(s.typ, 9), s.pfad.name))]
+        ordner += [arten["3d"] for arten in heatmaps_je_digitus(self.patient_ordner).values() if "3d" in arten]
+        print(f"Preloading {len(ordner)} scan(s) of {self.patient_ordner.name} in the background")
+        self._vorlader.starten(ordner)
 
     def neuer_patient_klick(self):
         root = Path(self.root_ordner)
@@ -576,6 +605,8 @@ class HauptFenster(UI_Aufbau_Mixin, QMainWindow):
     def _zeitleiste_aktualisieren(self):
         # Neu bauen und merken, welchen Stand sie zeigt, dagegen prueft der Waechter
         self.zeitleiste.zeige_patient(self.patient_ordner)
+        # Geloeschte oder geaenderte Scans geben ihren Platz im Speicher frei
+        SPEICHER.veraltete_entfernen()
         self._angezeigte_signatur = patient_signatur(self.patient_ordner) if self.patient_ordner else None
         self._patienten_beobachten()
 
@@ -1168,7 +1199,8 @@ class HauptFenster(UI_Aufbau_Mixin, QMainWindow):
         if self.ebenen_kontext is None:
             return
         werte = self._ebenen_werte_lesen()
-        self.label_abstand.setText(f"Abstand über der Falte: {werte['schnitt_abstand']:.0f} mm")
+        # Geschuetzte Leerzeichen, die Leiste links bricht sonst zwischen Zahl und Einheit um
+        self.label_abstand.setText(f"Abstand über der Falte: {werte['schnitt_abstand']:.0f}\u00a0mm")
         #Der Kantengraph kommt fertig aus der Pipeline, Achse und Ebene neu zu
         #rechnen kostet damit nur wenige Millisekunden, das darf am Regler haengen.
         try:
@@ -1179,7 +1211,7 @@ class HauptFenster(UI_Aufbau_Mixin, QMainWindow):
             print(f"Cutting plane could not be computed: {e}")
             return
         self.label_pca_radius.setText(
-            f"Achsen-Radius: {werte['pca_radius']:.0f} mm ({schnitt['pca_punkte']} Punkte)")
+            f"Achsen-Radius: {werte['pca_radius']:.0f}\u00a0mm ({schnitt['pca_punkte']}\u00a0Punkte)")
 
         punkt, normale, tiefe = schnitt["punkt"], schnitt["normale"], schnitt["tiefe"]
         groesse = self.ebenen_kontext["hand"].length * k.ISOLIEREN_EBENE_ANTEIL
@@ -1189,8 +1221,8 @@ class HauptFenster(UI_Aufbau_Mixin, QMainWindow):
             color="darkcyan", opacity=0.4, pickable=False, name="isolieren_ebene", render=False)
         if tiefe > 0:
             #Verlaengerung unter die Trennebene, unten zu, damit man sieht, wo Schluss ist
-            self.label_abstand.setText(f"Abstand über der Falte: {werte['schnitt_abstand']:.0f} mm, "
-                                       f"Zylinder r = {schnitt['radius']:.1f} mm")
+            self.label_abstand.setText(f"Abstand über der Falte: {werte['schnitt_abstand']:.0f}\u00a0mm, "
+                                       f"Zylinder r\u00a0=\u00a0{schnitt['radius']:.1f}\u00a0mm")
             self.plotter.add_mesh(
                 p_v.Cylinder(center=punkt - normale * tiefe / 2, direction=normale,
                              radius=schnitt["radius"], height=tiefe, capping=True),
@@ -1841,10 +1873,20 @@ class HauptFenster(UI_Aufbau_Mixin, QMainWindow):
             return super().eventFilter(obj, event)
 
         # Der Filter haengt schon, bevor es den Viewer gibt, deshalb die
-        # Knopfspalte ganz vorne abhandeln und nicht weiter unten nachfragen
+        # Knopfspalte ganz vorne abhandeln und nicht weiter unten nachfragen.
+        # Neuer Inhalt links: Breite ohne Fahrt, eine laufende Fahrt bekommt
+        # nur ihr neues Ziel.
         if obj is self.knopf_spalte:
             if event.type() == QEvent.LayoutRequest:
-                self._seitenspalten_breiten_setzen()
+                self._seitenleiste_breite_anwenden()
+            return super().eventFilter(obj, event)
+
+        # Hauptmenue aus- oder eingeblendet: ins Untermenue faehrt die Leiste
+        # links auf, zurueck wieder zu, wenn sie vorher schmal war. Nur
+        # ausdrueckliches Ein- und Ausblenden, nicht der Patientenwechsel.
+        if obj is self.haupt_buttons_container:
+            if event.type() in (QEvent.ShowToParent, QEvent.HideToParent):
+                self._seitenleiste_breite_anwenden(animiert=True)
             return super().eventFilter(obj, event)
 
         if obj in (self.viewer_spalte, self.viewer_raster) and event.type() == QEvent.Resize:
