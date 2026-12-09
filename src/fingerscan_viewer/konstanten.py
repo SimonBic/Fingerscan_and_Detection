@@ -104,6 +104,9 @@ VIEWER_RAND = 4             # Platz um das VTK-Fenster, darin sitzt der blaue Ra
 
 GOLDENER_SCHNITT = 0.382    # Logo-Mitte sitzt bei 38,2 % der Hoehe
 TITEL_LOGO_GROESSE = 180
+# Kleines Fenster gleich beim Start, solange die grossen Pakete laden (main.py)
+LADEFENSTER_GROESSE = (360, 260)
+LADEFENSTER_LOGO = 110
 TITEL_KNOPF_BREITE = 360    # breit und flach
 TITEL_KNOPF_HOEHE = 44
 

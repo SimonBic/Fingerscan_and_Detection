@@ -74,7 +74,7 @@ Nach dem Start wird zuerst ein Patient ausgewählt, danach zeigt die Software nu
 
 Getestet auf Windows 10, funktioniert, so lange man die Anleitung unten befolgt. 
 
-Falls jemand die Softwareinstallation auf MacOS testen kann, dann wäre ich dankbar für eine kurze Rückmeldung in Form eines pull requests oder Issue über etwaige Fehlercodes oder über ein erfolgreiche Installation.
+Der Installer für macOS ist überarbeitet, aber noch nicht auf einem echten Mac getestet. Falls jemand die Installation auf macOS testen kann, wäre ich dankbar für eine kurze Rückmeldung in Form eines Pull Requests oder Issues, mit etwaigen Fehlermeldungen oder als Bestätigung einer erfolgreichen Installation.
 
 Ich habe die requirements extra für Windows und MacOS angepasst, dass auch für diese OS's die packages verfügbar sind.
 
@@ -87,7 +87,7 @@ Auf [github.com/SimonBic/Fingerscan_and_Detection](https://github.com/SimonBic/F
 
 Das Programm braucht **Python 3.14**. Falls unsicher, ob das schon installiert ist: einfach Schritt 3 versuchen, falls Python fehlt, meldet sich das Programm mit einer klaren Fehlermeldung.
 
-Python-Download kostenlos unter [python.org/downloads](https://www.python.org/downloads/). **Wichtig unter Windows:** beim Installieren unten den Haken bei **"Add python.exe to PATH"** setzen, sonst funktioniert der nächste Schritt nicht.
+Python-Download kostenlos unter [python.org/downloads](https://www.python.org/downloads/). **Wichtig unter Windows:** beim Installieren unten den Haken bei **"Add python.exe to PATH"** setzen, sonst funktioniert der nächste Schritt nicht. Unter macOS einfach den Installer von python.org durchklicken und danach ein eventuell schon offenes Terminal schließen und neu öffnen.
 
 ### Schritt 3: Installation starten
 
@@ -96,18 +96,25 @@ Python-Download kostenlos unter [python.org/downloads](https://www.python.org/do
 1. Im entpackten Ordner in eine leere Fläche **Umschalt-Taste gedrückt halten und gleichzeitig rechtsklicken**
 2. **"PowerShell-Fenster hier öffnen"** auswählen (ein schwarzes/blaues Textfenster öffnet sich)
 3. Folgendes eintippen und Enter drücken: "python src\installer\install.py"
-4. Kurz warten (das lädt im Hintergrund alles Nötige herunter) – am Ende steht "Installation abgeschlossen"
+4. Warten, bis am Ende "Installation abgeschlossen" steht. Zuerst werden alle Pakete heruntergeladen, danach wird der erste Start vorbereitet, das kann ein paar Minuten dauern.
 
 Danach liegt ein **Symbol "Fingerscan Viewer"** auf dem Desktop und im Startmenü, einfach doppelklicken zum Starten.
 
 #### Unter macOS
 
 1. **Terminal** öffnen: `Cmd + Leertaste` drücken, "Terminal" eintippen, Enter
-2. Im Terminal-Fenster `cd ` eintippen (**mit** Leerzeichen danach, **ohne** Enter), dann den entpackten Ordner **per Maus ins Terminal-Fenster ziehen** – der Pfad wird automatisch eingefügt. Jetzt Enter drücken
-3. Folgendes eintippen und Enter drücken: "python3 src/installer/install.py"
-4. Kurz warten, am Ende steht "Installation abgeschlossen"
+2. Im Terminal-Fenster `cd ` eintippen (**mit** Leerzeichen danach, **ohne** Enter), dann den entpackten Ordner **per Maus ins Terminal-Fenster ziehen**, der Pfad wird automatisch eingefügt. Jetzt Enter drücken. Fragt macOS, ob das Terminal auf den Ordner zugreifen darf, mit "Erlauben" bestätigen
+3. Folgendes eintippen und Enter drücken: `python3.14 src/installer/install.py` (wirklich `python3.14`, das `python3` von macOS ist eine ältere Version)
+4. Warten, bis am Ende "Installation abgeschlossen" steht. Zuerst werden alle Pakete heruntergeladen, danach wird der erste Start vorbereitet, das kann ein paar Minuten dauern
 
-Danach liegt ein **Symbol "Fingerscan Viewer"** auf dem Schreibtisch. **Beim allerersten Doppelklick** meldet macOS eventuell "kann nicht geöffnet werden", dann stattdessen **rechtsklicken → Öffnen** (nur beim ersten Mal nötig).
+Danach liegt ein **Symbol "Fingerscan Viewer"** auf dem Schreibtisch, einfach doppelklicken zum Starten. Über Spotlight (`Cmd + Leertaste`, "Fingerscan") ist es ebenfalls zu finden.
+
+Gut zu wissen:
+
+- Der Installer kopiert das Programm nach `~/Library/Application Support/Fingerscan Viewer` und legt die App in den Ordner "Programme" im Benutzerordner. Der heruntergeladene Ordner wird danach nicht mehr gebraucht und kann gelöscht werden. Hintergrund: Downloads, Schreibtisch und Dokumente sind unter macOS geschützt, aus diesen Ordnern heraus startete das Programm nicht zuverlässig.
+- Liegen die Patientendaten in einem geschützten Ordner oder auf einem Netzlaufwerk, fragt macOS beim ersten Zugriff, ob der Fingerscan Viewer darauf zugreifen darf. Mit "Erlauben" bestätigen.
+- Startet das Programm nicht, steht der Grund in `~/Library/Logs/Fingerscan Viewer.log`. Diese Datei bitte mitschicken.
+- Update: neue Version herunterladen und den Installer noch einmal starten. Einstellungen und Patientendaten bleiben erhalten.
 
 
 ## Ordnerstruktur
