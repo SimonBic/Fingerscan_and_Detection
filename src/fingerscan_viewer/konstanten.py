@@ -334,6 +334,13 @@ AUSWAHL_TREFFER_MM = 1e-3          # mm
 ZAHL_VERSATZ = 1.3                 # mm
 ZIFFER_TIEFE = 0.4                 # mm Extrusion
 
+# Ob die Nummer wirklich aussen steht, wird mit Strahlen geprueft (siehe
+# _normale_nach_aussen): je Seite ein Strahl entlang der Normalen und so
+# viele im Kegel drumherum. Gestartet wird knapp neben der Haut.
+ZAHL_STRAHLEN_IM_KEGEL = 8
+ZAHL_STRAHL_KEGEL_GRAD = 35.0
+ZAHL_STRAHL_START_MM = 0.1
+
 # Fuer die Pruefung, ob die starre Ziffer in einer Hautfalte versinkt
 ZIFFER_UMKREIS_FAKTOR = 0.8        # halbe Diagonale, bezogen auf die Hoehe
 ZIFFER_LUFT = 0.1                  # mm Sicherheitsabstand

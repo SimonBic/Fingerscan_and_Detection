@@ -192,7 +192,7 @@ class UI_Aufbau_Mixin:
         # --- Vermessen-Wahl ---
         self.vermessung_wahl_container = QWidget()
         vermessung_wahl_layout = self._seiten_layout(self.vermessung_wahl_container)
-        self._knopf("Bereich / Umfang /\nVolumen vermessen", self.bereich_vermessen_start, vermessung_wahl_layout)
+        self._knopf("Flächen vermessen", self.bereich_vermessen_start, vermessung_wahl_layout)
         self._knopf("Eingezeichnete \nStrecke vermessen", self.strecke_messen_klick, vermessung_wahl_layout)
         self._knopf("Volumen \nvermessen", self.volumen_messen_klick, vermessung_wahl_layout)
         self.knopf_layout.addWidget(self.vermessung_wahl_container)

@@ -25,6 +25,7 @@ from pathlib import Path
 import numpy as np
 import pyvista as p_v
 import trimesh
+import vtk
 from PIL import Image
 from scipy.spatial import cKDTree
 import konstanten as k
@@ -138,6 +139,63 @@ def faerbe_messungen_ein(teile: list, messungen: list) -> tuple:
     return rest_teile, innen_je_messung
 
 
+# Der Strahlen-Baum der zuletzt benutzten Hand. Aufbauen dauert bei einem
+# grossen Scan einen Moment, die Nummern einer Sitzung haben dieselbe Hand.
+_strahl_baum = {"schluessel": None, "baum": None}
+
+
+def _baum_fuer(hand_mesh: p_v.PolyData):
+    schluessel = (id(hand_mesh), hand_mesh.n_points, hand_mesh.n_cells)
+    if _strahl_baum["schluessel"] != schluessel:
+        baum = vtk.vtkOBBTree()
+        baum.SetDataSet(hand_mesh)
+        baum.BuildLocator()
+        _strahl_baum.update(schluessel=schluessel, baum=baum)
+    return _strahl_baum["baum"]
+
+
+def _normale_nach_aussen(hand_mesh: p_v.PolyData, position: np.ndarray, normale: np.ndarray) -> np.ndarray:
+    #Prueft an der Stelle der Nummer, ob die Normale wirklich nach aussen
+    #zeigt, und dreht sie sonst um. aussen_normalen entscheidet nur am
+    #Schwerpunkt der ganzen Hand. Liegt die Flaeche auf einer Seite, die zur
+    #Mitte der Hand schaut (Handflaechenseite eines Fingers, Innenseite einer
+    #Rundung), zeigt aussen dort zum Schwerpunkt hin und die Nummer landete
+    #im Finger.
+    #
+    #Gezaehlt wird, wie oft ein Strahl die Haut kreuzt. Startet er knapp
+    #ausserhalb, sind es gerade viele (0, oder 2 durch einen Nachbarfinger),
+    #startet er innen, ungerade viele. Je Seite mehrere Strahlen in einem
+    #Kegel, die Mehrheit entscheidet. Einzelne Strahlen, die durch die
+    #Oeffnung eines isolierten Fingers entkommen, kippen das nicht. Bei
+    #Gleichstand bleibt es beim Schwerpunkt.
+    n = np.asarray(normale, dtype=float)
+    n = n / np.linalg.norm(n)
+    hilfe = np.array([1.0, 0.0, 0.0]) if abs(n[0]) < 0.9 else np.array([0.0, 1.0, 0.0])
+    quer1 = np.cross(n, hilfe)
+    quer1 /= np.linalg.norm(quer1)
+    quer2 = np.cross(n, quer1)
+
+    baum = _baum_fuer(hand_mesh)
+    laenge = 2.0 * np.linalg.norm(np.ptp(np.asarray(hand_mesh.points), axis=0))
+    kegel = np.radians(k.ZAHL_STRAHL_KEGEL_GRAD)
+    winkel = np.linspace(0, 2 * np.pi, k.ZAHL_STRAHLEN_IM_KEGEL, endpoint=False)
+
+    def aussen_stimmen(richtung):
+        start = np.asarray(position, dtype=float) + richtung * k.ZAHL_STRAHL_START_MM
+        strahlen = [richtung] + [np.cos(kegel) * richtung
+                                 + np.sin(kegel) * (np.cos(w) * quer1 + np.sin(w) * quer2) for w in winkel]
+        stimmen = 0
+        for strahl in strahlen:
+            treffer = vtk.vtkPoints()
+            baum.IntersectWithLine(start, start + strahl * laenge, treffer, None)
+            stimmen += treffer.GetNumberOfPoints() % 2 == 0
+        return stimmen
+
+    if aussen_stimmen(-n) > aussen_stimmen(n):
+        return -n
+    return n
+
+
 def platzierung_der_zahl(flaeche: p_v.PolyData, hand_mesh: p_v.PolyData) -> tuple:
     """Findet Position, Normale und 'oben'-Richtung fuer die Nummer einer
     Messung. Rueckgabe: (position, normale, hoch)."""
@@ -148,7 +206,17 @@ def platzierung_der_zahl(flaeche: p_v.PolyData, hand_mesh: p_v.PolyData) -> tupl
     index = flaeche.find_closest_point(schwerpunkt)
     position = np.asarray(flaeche.points[index])
 
-    normale = aussen_normalen(flaeche, hand_mesh)[index]
+    normalen = aussen_normalen(flaeche, hand_mesh)
+    normale = normalen[index]
+    if np.linalg.norm(normale) < 1e-9:
+        # Laufen in dem Punkt viele Dreiecke zusammen, kann die Normale dort
+        # leer sein. Dann das Mittel der naechsten Punkte drumherum.
+        naechste = np.argsort(np.linalg.norm(np.asarray(flaeche.points) - position, axis=1))[:12]
+        normale = normalen[naechste].sum(axis=0)
+
+    # Der Schwerpunkt der ganzen Hand entscheidet nur grob, an der Stelle der
+    # Nummer wird noch einmal nachgeprueft
+    normale = _normale_nach_aussen(hand_mesh, position, normale)
 
     # Isolierte Finger liegen entlang Z, das ist die natuerliche Leserichtung.
     hoch = np.array([0.0, 0.0, 1.0])
