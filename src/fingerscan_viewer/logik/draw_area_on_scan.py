@@ -194,7 +194,13 @@ def schneide_flaeche_aus_loop(hand_mesh, circle_points):
     Gibt None zurueck, wenn die Schleife nicht sauber auf dem Mesh lag
     und nichts ausgewaehlt werden konnte."""
 
-    mit_skalaren = selection_skalare(hand_mesh, circle_points)
+    return flaeche_aus_auswahl(selection_skalare(hand_mesh, circle_points))
+
+
+def flaeche_aus_auswahl(mit_skalaren):
+    #Zweite Haelfte von schneide_flaeche_aus_loop, wenn das Selection-Feld
+    #schon da ist. Das Vermessen braucht das Feld beim Speichern noch einmal,
+    #um die Hand selbst an derselben Linie einzufaerben.
 
     # invert=True -> alles UNTER dem Wert 0 behalten, also das Innere
     flaeche = mit_skalaren.clip_scalar(scalars="Selection", value=0.0, invert=True)
@@ -266,11 +272,20 @@ def draw_circle_on_scan(mesh, plotter: p_v.Plotter, path: Path, status, bei_flae
             geschlossene_punkte = np.vstack([punkte, punkte[0]])
             status["punkte_eingezeichnet"] = geschlossene_punkte
 
-            flaeche = schneide_flaeche_aus_loop(hand_mesh, scan.points)
+            mit_skalaren = selection_skalare(hand_mesh, scan.points)
+            flaeche = flaeche_aus_auswahl(mit_skalaren)
 
             if flaeche is None:
                 print("Die Schleife konnte nicht auf den Scan projiziert werden.")
                 return
+
+            #Das Feld fuer die ganze Hand merken, nicht nur die Flaeche. Beim
+            #Speichern der Vermessung wird die Hand an genau dieser Linie
+            #eingefaerbt. vtkSelectPolyData haelt Punktzahl und Reihenfolge,
+            #ein Wert je Punkt von hand_mesh. Die Punkte sind fuer alle
+            #Flaechen einer Sitzung dasselbe Array, keine Kopie.
+            status["auswahl"] = np.asarray(mit_skalaren["Selection"])
+            status["auswahl_punkte"] = hand_mesh.points
 
             #Liste, weil der Stift-Weg mehrere Bereiche liefern kann.
             #Von Hand gemalt ist es immer genau einer.

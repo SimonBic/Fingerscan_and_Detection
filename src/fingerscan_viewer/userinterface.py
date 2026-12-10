@@ -140,9 +140,13 @@ class HauptFenster(UI_Aufbau_Mixin, QMainWindow):
         # gehoeren jetzt dem aktiven Viewer, siehe Properties unten
         self.isolieren_ablauf = None
         self.automatisch_modus_aktiv = False
-        self.zeichnungs_status = {"flaeche": None, "landmarken": None, "punkte_eingezeichnet": None}
+        self.zeichnungs_status = {"flaeche": None, "landmarken": None, "punkte_eingezeichnet": None,
+                                  "auswahl": None, "auswahl_punkte": None}
         # Mehrfach-Vermessung: je Eintrag
-        # {"flaeche", "flaeche_mm2", "umfang_mm", "actor", "zahl_actor"}
+        # {"flaeche", "flaeche_mm2", "umfang_mm", "actor", "zahl_actor",
+        #  "auswahl", "auswahl_punkte"}. Die zwei letzten sind das Selection-
+        # Feld ueber die ganze Hand, damit faerbt speichere_vermessung die Hand
+        # genau an der gezeichneten Linie ein.
         self.vermessungen = []
         self.ebenen_kontext = None
         self.isolieren_phase = None
@@ -1254,6 +1258,8 @@ class HauptFenster(UI_Aufbau_Mixin, QMainWindow):
         self.zeichnungs_status["flaeche"] = []
         self.zeichnungs_status["landmarken"] = None
         self.zeichnungs_status["punkte_eingezeichnet"] = None
+        self.zeichnungs_status["auswahl"] = None
+        self.zeichnungs_status["auswahl_punkte"] = None
 
     def zeichnen_klick(self):
         if self.aktueller_ordner is None:
@@ -1546,6 +1552,9 @@ class HauptFenster(UI_Aufbau_Mixin, QMainWindow):
             "umfang_mm": umfang,
             "actor": actor,
             "zahl_actor": zahl_actor,
+            # Gerade eben in line_done gesetzt, gehoert zu genau dieser Flaeche
+            "auswahl": self.zeichnungs_status["auswahl"],
+            "auswahl_punkte": self.zeichnungs_status["auswahl_punkte"],
         })
         print(f"Area {nummer} closed: {flaecheninhalt:.1f} mm² surface, {umfang:.1f} mm perimeter")
         self.zeige_messergebnisse()

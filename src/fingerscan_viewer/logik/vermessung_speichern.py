@@ -2,7 +2,8 @@
 als eigenen Scan-Ordner unter 'vermessene_scans' ab:
 
   <patient>/vermessene_scans/<scan_name>_vermessen/
-      <scan_name>_vermessen.obj   Hand mit Textur + rote Flaechen + Zahlen
+      <scan_name>_vermessen.obj   Hand mit Textur, die vermessenen Flaechen
+                                  darin rot eingefaerbt, + Zahlen
       <scan_name>_vermessen.mtl   (schreibt trimesh mit)
       material_*.png              (schreibt trimesh mit)
       scan.json                   Name und Herkunft
@@ -25,6 +26,7 @@ import numpy as np
 import pyvista as p_v
 import trimesh
 from PIL import Image
+from scipy.spatial import cKDTree
 import konstanten as k
 from logik.patientenordner import freier_scan_ordner, name_vorschlag, scan_info_schreiben
 
@@ -50,7 +52,7 @@ def aussen_normalen(flaeche: p_v.PolyData, hand_mesh: p_v.PolyData) -> np.ndarra
     Verfahren braucht eine geschlossene Oberflaeche, um 'aussen' ueberhaupt
     bestimmen zu koennen. Ein ausgeschnittenes Flaechenstueck ist offen,
     also zeigen die Normalen je nach Wicklung des Scans mal so und mal so -
-    und die Flaeche verschwindet beim Abheben IM Finger.
+    und die Nummer der Messung stuende IM Finger.
 
     Deshalb wird die Richtung hier explizit geprueft: die Flaeche ist ein
     zusammenhaengendes Stueck mit einheitlicher Wicklung, es genuegt also
@@ -68,19 +70,72 @@ def aussen_normalen(flaeche: p_v.PolyData, hand_mesh: p_v.PolyData) -> np.ndarra
     return normalen
 
 
-def hebe_flaeche_ab(flaeche: p_v.PolyData, hand_mesh: p_v.PolyData,
-                    versatz: float = k.FLAECHEN_VERSATZ) -> p_v.PolyData:
-    """Schiebt die Flaeche entlang ihrer Normalen nach aussen, damit sie im
-    gespeicherten Scan sichtbar ueber der Hand liegt.
+def _ganze_dreiecke(mesh: p_v.PolyData, maske: np.ndarray) -> p_v.PolyData:
+    # Behaelt ganze Dreiecke, statt sie zu zerschneiden, wie beim Finger
+    # isolieren. Dabei entstehen keine neuen Punkte, Positionen und UVs
+    # bleiben bitgenau.
+    ausgewaehlt = mesh.extract_cells(maske).extract_surface(algorithm="dataset_surface")
+    # extract_surface() verliert die Kennzeichnung als aktive Texturkoordinaten
+    if "Texture Coordinates" in ausgewaehlt.point_data:
+        ausgewaehlt.active_texture_coordinates = np.asarray(ausgewaehlt.point_data["Texture Coordinates"])
+    return ausgewaehlt
 
-    Arbeitet auf einer echten Kopie: compute_normals() gibt ein Mesh
-    zurueck, das sich das Punkte-Array mit der Eingabe TEILT. Ohne die
-    Kopie wuerde die Flaeche der UI mitverschoben - bei jedem Speichern
-    erneut, samt wachsendem Flaecheninhalt."""
 
-    abgehoben = flaeche.copy(deep=True)
-    abgehoben.points = np.asarray(flaeche.points) + aussen_normalen(flaeche, hand_mesh) * versatz
-    return abgehoben
+def faerbe_messungen_ein(teile: list, messungen: list) -> tuple:
+    #Teilt die Dreiecke jedes Scan-Teils in "gehoert zu Messung j" und "Rest",
+    #statt wie frueher eine abgehobene rote Kopie der Flaeche ueber die Hand
+    #zu legen. Die Stuecke der Messungen werden spaeter rot. Rueckgabe:
+    #  rest_teile        [(PolyData, textur)] die Hand ohne die Flaechen
+    #  innen_je_messung  je Messung eine Liste der Stuecke aus allen Teilen
+    #
+    #Nur GANZE Dreiecke, nicht an der Linie zerschnitten. Ein Schnitt legt
+    #deckungsgleiche Punkte zusammen, an den UV-Naehten der PNG-Scans geht
+    #dabei eine UV verloren und es gibt Regenbogenstreifen, siehe
+    #docs/Schwierigkeiten_Finger_isolieren.pdf. Die Messwerte rechnen davon
+    #unberuehrt exakt an der Linie (flaeche_aus_auswahl), nur das Bild im
+    #gespeicherten Scan folgt den Dreieckskanten.
+    #
+    #Ein Dreieck gehoert zu Messung j, wenn das Selection-Feld (Nulldurchgang
+    #= Linie, negativ = innen) in seiner Mitte negativ ist, also wenn mehr als
+    #die Haelfte innen liegt. Das Feld ist linear, der Wert in der Mitte ist
+    #der Mittelwert der drei Ecken. Ueberlappen sich zwei Flaechen, bekommt
+    #die fruehere das Dreieck, nichts doppelt.
+
+    # Das Feld gehoert zu den Punkten der Hand beim Zeichnen. Die Teile haben
+    # eigene Punkte (an UV-Naehten doppelt), deshalb je Teilpunkt den
+    # gleichen Handpunkt suchen. Ein Baum je Punkte-Array, normal nur einer.
+    baeume = {}
+    for messung in messungen:
+        punkte = messung["auswahl_punkte"]
+        if id(punkte) not in baeume:
+            baeume[id(punkte)] = cKDTree(np.asarray(punkte))
+
+    rest_teile = []
+    innen_je_messung = [[] for _ in messungen]
+    for pv_mesh, tex in teile:
+        # Aus dem Lader kommen schon Dreiecke, triangulate macht keine neuen Punkte
+        teil = pv_mesh if pv_mesh.is_all_triangles else pv_mesh.triangulate()
+        dreiecke = teil.faces.reshape(-1, 4)[:, 1:]
+        frei = np.ones(teil.n_cells, dtype=bool)
+
+        for j, messung in enumerate(messungen):
+            abstand, index = baeume[id(messung["auswahl_punkte"])].query(
+                np.asarray(teil.points), distance_upper_bound=k.AUSWAHL_TREFFER_MM)
+            werte = np.ones(teil.n_points)
+            # Ohne Gegenstueck (z.B. Teil nur mit Vertex-Farben, darauf kann
+            # nicht gezeichnet werden): aussen
+            getroffen = np.isfinite(abstand)
+            werte[getroffen] = np.asarray(messung["auswahl"])[index[getroffen]]
+
+            innen = frei & (werte[dreiecke].mean(axis=1) < 0)
+            if innen.any():
+                innen_je_messung[j].append(_ganze_dreiecke(teil, innen))
+                frei &= ~innen
+
+        if frei.any():
+            rest_teile.append((_ganze_dreiecke(teil, frei), tex))
+
+    return rest_teile, innen_je_messung
 
 
 def platzierung_der_zahl(flaeche: p_v.PolyData, hand_mesh: p_v.PolyData) -> tuple:
@@ -211,32 +266,41 @@ def speichere_vermessung(aktuelle_teile: list, hand_mesh: p_v.PolyData,
     """Schreibt den Scan samt vermessener Flaechen und Nummern als OBJ.
 
     'messungen' ist die Liste aus der UI, je Eintrag mindestens
-    {"flaeche": PolyData, "flaeche_mm2": float}."""
+    {"flaeche": PolyData, "flaeche_mm2": float, "auswahl": Selection-Feld,
+    "auswahl_punkte": Punkte der Hand dazu}. Die Flaechen werden nicht mehr
+    ueber die Hand gelegt, sondern die Dreiecke der Hand selbst werden rot,
+    ganze Dreiecke entlang der Linie (faerbe_messungen_ein)."""
 
     if not messungen:
         raise ValueError("Keine Messungen zum Speichern vorhanden.")
+    if any(messung.get("auswahl") is None for messung in messungen):
+        raise ValueError("Zu einer Messung fehlt die Auswahl auf der Hand, bitte neu einzeichnen.")
 
     ziel_ordner, ziel_name = vermessungs_ordner(scan_ordner)
     save_path = ziel_ordner / f"{ziel_name}.obj"
 
     geometrien = {}
+    rest_teile, innen_je_messung = faerbe_messungen_ein(aktuelle_teile, messungen)
 
-    # 1) Die vermessenen Flaechen in Rot, plus ihre Nummer
-    for nummer, messung in enumerate(messungen, start=1):
-        flaeche = messung["flaeche"]
-
-        rote_flaeche = _als_trimesh(hebe_flaeche_ab(flaeche, hand_mesh))
-        rote_flaeche.remove_unreferenced_vertices()
-        _flaches_material(rote_flaeche, k.MESSUNG_FARBE)
-        geometrien[f"vermessung_{nummer}"] = rote_flaeche
+    # 1) Die vermessenen Flaechen: die eingefaerbten Stuecke der Hand selbst,
+    #    plus ihre Nummer
+    for nummer, (messung, stuecke) in enumerate(zip(messungen, innen_je_messung), start=1):
+        if stuecke:
+            rote_flaeche = _als_trimesh(p_v.merge(stuecke) if len(stuecke) > 1 else stuecke[0])
+            rote_flaeche.remove_unreferenced_vertices()
+            _flaches_material(rote_flaeche, k.MESSUNG_FARBE)
+            geometrien[f"vermessung_{nummer}"] = rote_flaeche
+        else:
+            # Ganz in einer frueheren Flaeche, dann ist sie dort schon rot
+            print(f"Area {nummer} lies completely inside an earlier one and is already colored there")
 
         ziffer = _als_trimesh(
-            baue_zahl_fuer_messung(flaeche, hand_mesh, nummer, messung["flaeche_mm2"]))
+            baue_zahl_fuer_messung(messung["flaeche"], hand_mesh, nummer, messung["flaeche_mm2"]))
         _flaches_material(ziffer, k.ZAHL_FARBE)
         geometrien[f"vermessung_zahl_{nummer}"] = ziffer
 
-    # 2) Die Hand selbst - mit ihrer echten Textur bzw. Vertex-Farben
-    for i, (pv_mesh, tex) in enumerate(aktuelle_teile):
+    # 2) Die Hand ohne die Flaechen - mit ihrer echten Textur bzw. Vertex-Farben
+    for i, (pv_mesh, tex) in enumerate(rest_teile):
         dreiecks_mesh = pv_mesh.triangulate()
         faces = dreiecks_mesh.faces.reshape(-1, 4)[:, 1:]
 

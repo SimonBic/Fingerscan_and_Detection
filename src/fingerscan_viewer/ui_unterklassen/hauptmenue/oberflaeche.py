@@ -90,7 +90,7 @@ class UI_Aufbau_Mixin:
         self.button_zeichnen = self._knopf(
             "Bereich einzeichnen", self.zeichnen_klick, haupt_buttons_layout, icon="stift.svg")
         self.button_vermessen = self._knopf(
-            "Bereich / Strecke\nvermessen", self.vermessen_klick, haupt_buttons_layout, icon="vermessen.svg")
+            "Scan vermessen", self.vermessen_klick, haupt_buttons_layout, icon="vermessen.svg")
         self.button_heatmap = self._knopf(
             "2D Heatmap /\nGenesungsverlauf", self.heatmap_klick, haupt_buttons_layout, icon="heatmap2D.svg")
         self.button_genesungsverlauf = self._knopf(

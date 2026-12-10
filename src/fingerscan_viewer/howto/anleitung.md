@@ -120,9 +120,9 @@ Auf "Bereich einzeichnen" und dann auf "Manuell einzeichnen" klicken, dann mit R
 
 ## 6. Vermessen
 
-Unter "Bereich / Strecke vermessen" können Strecken, Umfänge, Flächeninhalte sowie Volumina berechnet bzw. gemessen werden.
+Unter "Scan vermessen" können Strecken, Umfänge, Flächeninhalte sowie Volumina berechnet bzw. gemessen werden.
 
-- "Eingezeichnete Bereiche / Umfänge vermessen": Wie beim Einzeichnen von Bereichen mit Rechtsklick die gewünschten Bereiche umranden, beliebig viele. Dann auf "Messungen speichern" klicken, der Vermessung einen Namen geben und die Bereiche werden nach Umfang und Flächeninhalt gemessen und in einer .xlsx-Datei exportiert, welche im Fingerscan-Viewer sowie mit einem Tabellenprogramm Ihrer Wahl (z. B. Excel, LibreOffice Calc) betrachtet werden kann. Zusätzlich wird berechnet, welchen Anteil die markierten Flächen einzeln sowie gesamt an der Gesamtfläche des Fingers ab Höhe der Zwischenfingerfalte haben. Diese Daten werden ab jetzt zusätzlich in der .xlsx-Datei gespeichert. 
+- "Eingezeichnete Bereiche / Umfänge vermessen": Wie beim Einzeichnen von Bereichen mit Rechtsklick die gewünschten Bereiche umranden, beliebig viele. Dann auf "Messungen speichern" klicken, der Vermessung einen Namen geben und die Bereiche werden nach Umfang und Flächeninhalt gemessen und in einer .xlsx-Datei exportiert, welche im Fingerscan-Viewer sowie mit einem Tabellenprogramm Ihrer Wahl (z. B. Excel, LibreOffice Calc) betrachtet werden kann. Außerdem wird ein eigener vermessener Scan gespeichert, in dem die Bereiche direkt auf der Hautoberfläche rot eingefärbt sind. Eingefärbt werden dort ganze Dreiecke, ein Dreieck, durch das die gezeichnete Linie läuft, wird rot, wenn seine Mitte innen liegt. Der rote Rand folgt deshalb den Dreieckskanten. Die Messwerte rechnen dagegen exakt an der Linie, angeschnittene Dreiecke zählen dort anteilig. Zusätzlich wird berechnet, welchen Anteil die markierten Flächen einzeln sowie gesamt an der Gesamtfläche des Fingers ab Höhe der Zwischenfingerfalte haben. Diese Daten werden ab jetzt zusätzlich in der .xlsx-Datei gespeichert. 
 
 - "Eingezeichnete Strecke vermessen": Hier kann der geodätische Pfad auf dem Scan (= tatsächliche Strecke auf dem Scan, nicht einfach die Luftlinie) vermessen werden. Einfach 2 Punkte rechtsklicken und der Wert kann oben abgelesen werden.
 

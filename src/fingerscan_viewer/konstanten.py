@@ -321,20 +321,17 @@ FARB_PRIORITAET = {HEATMAPFARBEN[name]: index for index, name in enumerate(FARB_
 MESSUNG_FARBE = (220, 20, 20)      # rot
 ZAHL_FARBE = (255, 255, 255)       # weiss
 
-# Die Flaechen liegen exakt auf der Hand-Oberflaeche und wuerden mit ihr
-# um die Sichtbarkeit streiten (Z-Fighting). Deshalb werden sie entlang
-# ihrer Normalen leicht abgehoben - gleiches Mittel wie in heatmap3D.py.
-# Groesser = die Flaeche steht deutlicher ueber dem Scan und ist auch bei
-# starker Kruemmung und flachem Blickwinkel noch klar zu sehen. Nicht
-# beliebig erhoehen: in konkaven Stellen (Fingerzwischenraum) faltet sich
-# die Flaeche in sich selbst, sobald der Versatz an den dortigen
-# Kruemmungsradius heranreicht.
-FLAECHEN_VERSATZ = 1.0             # mm
+# Die Flaechen werden nicht mehr abgehoben ueber die Hand gelegt, die
+# Dreiecke der Hand selbst werden eingefaerbt (ganze Dreiecke, wegen der
+# UV-Naehte). Beim Speichern bekommt jeder Punkt eines Scan-Teils den
+# Auswahl-Wert des Handpunkts an derselben Stelle. Weiter weg als das gilt
+# als "kein Gegenstueck", der Punkt bleibt dann aussen.
+AUSWAHL_TREFFER_MM = 1e-3          # mm
 
-# Die Zahl muss immer UEBER der roten Flaeche liegen, darum an deren
-# Versatz gekoppelt - sonst versinkt sie, sobald oben geschraubt wird.
-ZAHL_ABSTAND_UEBER_FLAECHE = 0.3   # mm
-ZAHL_VERSATZ = FLAECHEN_VERSATZ + ZAHL_ABSTAND_UEBER_FLAECHE
+# So weit steht die Nummer einer Messung ueber der Haut. Frueher an den
+# Abstand der abgehobenen Flaeche gekoppelt (1 mm + 0,3 mm), der Wert ist
+# geblieben, damit die Nummern stehen wie bisher.
+ZAHL_VERSATZ = 1.3                 # mm
 ZIFFER_TIEFE = 0.4                 # mm Extrusion
 
 # Fuer die Pruefung, ob die starre Ziffer in einer Hautfalte versinkt
