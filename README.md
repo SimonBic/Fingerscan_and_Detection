@@ -26,9 +26,7 @@ Der isolierte Finger wird am Ende zusätzlich ausgerichtet: Fingerachse exakt au
 Zwei Wege, eine markierte Fläche (z. B. den Bereich ohne Gefühl) auf dem Scan festzuhalten:
 
 - **Manuell** – Freihand direkt auf dem 3D-Modell malen
-- **Automatisch** – wird vorher mit einem farbigen Stift auf der Haut eingezeichnet (standardmäßig schwarz), das Programm erkennt die Farbe auf dem Scan, verbindet die gefundenen Punkte zu einer geschlossenen Linie (überbrückt dabei auch kleine Lücken, z. B. durch Lichtreflexe auf dem Stift) und berechnet die eingeschlossene Fläche
-
-Die Erkennungsfarbe lässt sich frei einstellen, entweder per RGB-Regler, per Farb-Raster oder per Pipette direkt vom Scan.
+- **Schwarzer Stift, helle Haut** – der Bereich wird vorher mit schwarzem Stift auf der Haut eingekreist, am isolierten Finger erkennt das Programm den Strich auf dem Scan und füllt den eingekreisten Bereich
 
 ### Vermessen
 

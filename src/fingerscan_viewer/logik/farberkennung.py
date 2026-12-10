@@ -1,8 +1,6 @@
 import colorsys
 import numpy as np
-from scipy.sparse.csgraph import connected_components
 from scipy.spatial import cKDTree
-from scipy.sparse import csr_matrix
 
 import konstanten as k
 
@@ -220,39 +218,3 @@ def finde_markierungs_punkte(teile: list, hex_code: str, toleranz: float = None,
         return (leer, np.empty((0, 3))) if gib_masken else np.empty((0, 3))
 
     return (masken, alle_punkte) if gib_masken else alle_punkte
-
-
-def entferne_ausreisser_punkte(punkte: np.ndarray, verbindungs_faktor: float = 15.0) -> np.ndarray:
-    if len(punkte) < 2:
-        return punkte
- 
-    baum = cKDTree(punkte)
-    distanzen, _ = baum.query(punkte, k=2)
-    typischer_abstand = np.median(distanzen[:, 1])
-    max_nachbar_distanz = typischer_abstand * verbindungs_faktor
- 
-    paare = baum.query_pairs(r=max_nachbar_distanz, output_type='ndarray')
-    n = len(punkte)
-    daten = np.ones(len(paare))
-    matrix = csr_matrix((daten, (paare[:, 0], paare[:, 1])), shape=(n, n))
-    matrix = matrix + matrix.T
- 
-    anzahl, labels = connected_components(matrix, directed=False)
-    groessen = np.bincount(labels)
-    groesstes_label = np.argmax(groessen)
-    return punkte[labels == groesstes_label]
-
-
-def baue_geschlossenen_pfad(punkte: np.ndarray) -> np.ndarray:
-    verbleibend = punkte.copy()
-    besucht = [verbleibend[0]]
-    verbleibend = np.delete(verbleibend, 0, axis=0)
-
-    while len(verbleibend) > 0:
-        letzter = besucht[-1]
-        distanzen = np.linalg.norm(verbleibend - letzter, axis=1)
-        naechster_index = np.argmin(distanzen)
-        besucht.append(verbleibend[naechster_index])
-        verbleibend = np.delete(verbleibend, naechster_index, axis=0)
-
-    return np.array(besucht)

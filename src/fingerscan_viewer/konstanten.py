@@ -505,17 +505,6 @@ PIPETTE_AUFFAELLIG_PROZENT = 10
 PIPETTE_MIN_ABHEBUNG = 5.0
 
 
-# ---------- Flaeche aus der Markierung fuellen ----------
-
-# Die erkannte Stiftlinie ist ein BAND von mehreren Vertices Breite, kein
-# Strich. Sie zu einer Schleife zu ordnen scheitert daran (gemessen: von
-# 20 Naechster-Nachbar-Ketten schloss sich keine einzige, jeder dritte
-# Schritt kehrte die Richtung um). Stattdessen wird das Band samt der von
-# ihm eingeschlossenen Flaeche genommen - der Zickzack liegt dann innen.
-
-                                   # sondern ein anderer Fleck auf dem Finger
-
-
 # ---------- Schwarzer Stift auf heller Haut ----------
 
 # Werte aus GIMP 3.2.4, an echten Scans erprobt: leicht entsaettigen,

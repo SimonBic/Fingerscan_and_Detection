@@ -34,11 +34,7 @@ from PySide6.QtGui import (
     QPixmap)
 
 from logik.utils import generator_bis_ende
-from logik.farberkennung import (
-    finde_markierungs_punkte,
-    entferne_ausreisser_punkte,
-    baue_geschlossenen_pfad,
-    textur_farbe_an_punkt)
+from logik.farberkennung import textur_farbe_an_punkt
 from logik.schwarzer_stift import markiere_strich
 from logik.messungen import (
     berechne_flaeche_und_umfang, 
@@ -61,7 +57,6 @@ from logik.draw_area_on_scan import (
     draw_main, 
     save_drawn_area, 
     extract_faces_of_hand,
-    schneide_flaeche_aus_loop,
     lese_markierungsfarbe)
 from logik.vermessung_speichern import (
     baue_zahl_fuer_messung,
@@ -432,7 +427,6 @@ class HauptFenster(UI_Aufbau_Mixin, QMainWindow):
         self.vermessen_malen_container.setVisible(False)
         self.farbe_wahl_container.setVisible(False)
         self.vermessung_wahl_container.setVisible(False)
-        self.navigatecontainer.setVisible(False)
         self.volumen_container.setVisible(False)
         self.vermessungen.clear()
         for button in (self.overlay_buttons):
@@ -1014,7 +1008,6 @@ class HauptFenster(UI_Aufbau_Mixin, QMainWindow):
         self.button_manuell.setVisible(True)
         self.isolieren_wahl_container.setVisible(True)
         self.haupt_buttons_container.setVisible(False)
-        self.navigatecontainer.setVisible(True)
 
     def automatisch_klick(self):
         self._isolieren_starten(manuell=False)
@@ -1029,7 +1022,6 @@ class HauptFenster(UI_Aufbau_Mixin, QMainWindow):
         # gespeicherten Werten geschnitten.
         self.button_automatisch.setVisible(False)
         self.button_manuell.setVisible(False)
-        self.navigatecontainer.setVisible(True)
         ordner = Path(self.aktueller_ordner)
         gespeichert = lade_isolate_finger_parameter(ordner) or {}
         if gespeichert:
@@ -1085,7 +1077,6 @@ class HauptFenster(UI_Aufbau_Mixin, QMainWindow):
 
     def weiter_klick(self):
         # "Fertig markiert": beide Fingerspitzen sind gesetzt
-        self.navigatecontainer.setVisible(False)
         self.button_weiter.setText("Weiter")
         self.button_weiter.setVisible(False)
         self._markieren_beenden()
@@ -1107,8 +1098,6 @@ class HauptFenster(UI_Aufbau_Mixin, QMainWindow):
                 return
             self.ebenen_kontext = kontext
             self.ebene_einstellen_container.setVisible(True)
-            # Auch beim Einstellen noch abbrechen koennen
-            self.navigatecontainer.setVisible(True)
             self.hinweis_label.setText(k.ISOLIEREN_EBENE_HINWEIS)
             self.aktualisiere_ebenen_vorschau()
             print("Fingertips accepted, now adjust the cutting plane with the sliders")
@@ -1134,7 +1123,6 @@ class HauptFenster(UI_Aufbau_Mixin, QMainWindow):
         self.isolieren_wahl_container.setVisible(False)
         # Bei "Selbst justieren" standen die Regler bis hierher noch da
         self.ebene_einstellen_container.setVisible(False)
-        self.navigatecontainer.setVisible(False)
         self.haupt_buttons_container.setVisible(True)
         print(f"Isolated finger saved in {gespeicherter_obj_pfad}")
         self.lade_und_zeige(Path(gespeicherter_obj_pfad))
@@ -1272,12 +1260,30 @@ class HauptFenster(UI_Aufbau_Mixin, QMainWindow):
             self.hinweis_label.setText("Erst einen Scan laden!")
             print("Drawing an area needs a loaded scan")
             return
+        # Erst nur die Wahl, gemalt wird noch nicht. Die Knoepfe hier jedes
+        # Mal setzen, sonst bleibt nach einem Abbruch mitten im Malen nur
+        # "Fertig" stehen.
+        print("Drawing menu opened, choose manual drawing or the black pen")
+        self.setze_zeichnungs_status_zurueck()
+        self.haupt_buttons_container.setVisible(False)
+        self.button_weiter_malen.setVisible(False)
+        self.button_manuell_einzeichnen.setVisible(True)
+        self.button_stift_einzeichnen.setVisible(True)
+        self.malen_wahl_container.setVisible(True)
+        self.hinweis_label.setText(
+            "Bereich einzeichnen: manuell einzeichnen oder den schwarzen Stift erkennen lassen.")
+
+    def manuell_einzeichnen_klick(self):
+        # Ab hier wird gemalt, bis "Fertig manuell gezeichnet" oder "Zurueck
+        # zum Hauptmenue" (das schaltet das Picking wieder ab)
         print("Drawing started, right click to set points and close the loop on the first point")
         self.setze_zeichnungs_status_zurueck()
-        self.navigatecontainer.setVisible(True)
-        self.haupt_buttons_container.setVisible(False)
-        self.malen_wahl_container.setVisible(True)
+        self.button_manuell_einzeichnen.setVisible(False)
+        self.button_stift_einzeichnen.setVisible(False)
         self.button_weiter_malen.setVisible(True)
+        # Kurz halten, das Hinweisfeld bricht nicht um und schneidet ab
+        self.hinweis_label.setText(
+            "Mit Rechtsklick Punkte setzen, Klick auf den Startpunkt schließt die Fläche.")
         self.gezeichnete_flaeche = draw_main(str(self.aktueller_ordner), self.plotter, self.zeichnungs_status)
 
     def weiter_klick_malen(self):
@@ -1303,7 +1309,6 @@ class HauptFenster(UI_Aufbau_Mixin, QMainWindow):
         # ueber vermessungen_speichern_klick().
         self.haupt_buttons_container.setVisible(False)
         self.farbe_wahl_container.setVisible(True)
-        self.navigatecontainer.setVisible(True)
 
     def _heatmap_moeglich(self, markierte):
         #Die Heatmaps rechnen noch mit genau einer Flaeche je Markierung.
@@ -1392,7 +1397,6 @@ class HauptFenster(UI_Aufbau_Mixin, QMainWindow):
         self.lade_und_zeige(Path(self.aktueller_ordner))
         self.farbe_wahl_container.setVisible(False)
         self.haupt_buttons_container.setVisible(True)
-        self.navigatecontainer.setVisible(False)
         self._scan_benennen(Path(gespeichert).parent)
 
     def stift_einzeichnen_klick(self):
@@ -1475,42 +1479,6 @@ class HauptFenster(UI_Aufbau_Mixin, QMainWindow):
         self.haupt_buttons_container.setVisible(False)
         self.farbe_wahl_container.setVisible(True)
 
-    def automatisch_einzeichnen_klick(self):
-        if self.aktueller_ordner is None:
-            self.hinweis_label.setText("Erst einen Scan laden!")
-            print("Automatic drawing needs a loaded scan")
-            return
-
-        self.setze_zeichnungs_status_zurueck()
-
-        print(f"Looking for the color {self.einzeichnen_farbwahl.farbe} on the scan texture")
-        markierte_punkte = finde_markierungs_punkte(
-            self.aktuelle_teile, hex_code=self.einzeichnen_farbwahl.farbe, toleranz=100.0)
-        if len(markierte_punkte) < 3:
-            self.hinweis_label.setText("Keine ausreichende Markierung auf dem Scan gefunden.")
-            print(f"Only {len(markierte_punkte)} points match that color, at least 3 are needed")
-            return
-
-        print(f"{len(markierte_punkte)} points match that color")
-        markierte_punkte = entferne_ausreisser_punkte(markierte_punkte)
-        pfad = baue_geschlossenen_pfad(markierte_punkte)
-        print(f"{len(markierte_punkte)} points left after dropping the outliers, path closed over {len(pfad)} points")
-
-        flaeche = schneide_flaeche_aus_loop(self.aktuelles_hand_mesh, pfad)
-        if flaeche is None:
-            self.hinweis_label.setText("Markierung konnte nicht auf dem Scan geschlossen werden.")
-            print("The marking could not be closed into an area on the scan")
-            return
-
-        print(f"Area cut out of the scan, {flaeche.n_cells} faces, now choose the color")
-
-        self.zeichnungs_status["flaeche"] = flaeche
-        self.zeichnungs_status["landmarken"] = {}
-        self.zeichnungs_status["punkte_eingezeichnet"] = pfad
-        self.malen_wahl_container.setVisible(False)
-        self.haupt_buttons_container.setVisible(False)
-        self.farbe_wahl_container.setVisible(True)
-
     def bereich_vermessen_start(self):
         if self.aktueller_ordner is None:
             self.hinweis_label.setText("Erst einen Scan laden!")
@@ -1527,7 +1495,6 @@ class HauptFenster(UI_Aufbau_Mixin, QMainWindow):
             "Fläche einzeichnen und Schleife schließen. Beliebig viele nacheinander.")
         draw_main(str(self.aktueller_ordner), self.plotter, self.zeichnungs_status,
                   bei_flaeche_fertig=self.flaeche_fertig_gemalt)
-        self.navigatecontainer.setVisible(True)
 
     def _ist_isolierter_finger(self):
         """Ist der geladene Scan ein isolierter Finger? Nur dann gibt es die
@@ -1691,13 +1658,11 @@ class HauptFenster(UI_Aufbau_Mixin, QMainWindow):
         print("Measuring menu opened")
         self.haupt_buttons_container.setVisible(False)
         self.vermessung_wahl_container.setVisible(True)
-        self.navigatecontainer.setVisible(True)
 
     def strecke_messen_klick(self):
         self.zeige_basis_mesh_neu()
         self.plotter.disable_picking()
         self.vermessung_wahl_container.setVisible(False)
-        self.navigatecontainer.setVisible(True)
         self.hinweis_label.setText("2x rechtsklicken: Start- und Endpunkt der Strecke.")
         print("Distance measuring started, right click the start point and the end point")
 
@@ -1712,7 +1677,6 @@ class HauptFenster(UI_Aufbau_Mixin, QMainWindow):
                 distanz = np.linalg.norm(np.diff(pfad.points, axis=0), axis=1).sum()
                 self.hinweis_label.setText(f"Strecke auf der Oberfläche: {distanz:.1f} mm")
                 print(f"Distance along the surface: {distanz:.1f} mm over {pfad.n_points} path points")
-                self.navigatecontainer.setVisible(False)
                 self.haupt_buttons_container.setVisible(True)
 
         self.plotter.enable_point_picking(callback=punkt_geklickt, 
@@ -1726,7 +1690,6 @@ class HauptFenster(UI_Aufbau_Mixin, QMainWindow):
         print("Volume menu opened")
         self.volumen_container.setVisible(True)
         self.vermessung_wahl_container.setVisible(False)
-        self.navigatecontainer.setVisible(True)
 
     def volumen_ganzes_mesh_messen_klick(self):
         if self.aktueller_ordner is None:
@@ -1884,8 +1847,12 @@ class HauptFenster(UI_Aufbau_Mixin, QMainWindow):
         # Hauptmenue aus- oder eingeblendet: ins Untermenue faehrt die Leiste
         # links auf, zurueck wieder zu, wenn sie vorher schmal war. Nur
         # ausdrueckliches Ein- und Ausblenden, nicht der Patientenwechsel.
+        # "Zurueck zum Hauptmenue" ganz unten gibt es genau dann, wenn das
+        # Hauptmenue weg ist. Nur hier gesetzt, damit kein Untermenue ihn
+        # vergisst.
         if obj is self.haupt_buttons_container:
             if event.type() in (QEvent.ShowToParent, QEvent.HideToParent):
+                self.navigatecontainer.setVisible(self.haupt_buttons_container.isHidden())
                 self._seitenleiste_breite_anwenden(animiert=True)
             return super().eventFilter(obj, event)
 

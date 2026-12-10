@@ -69,7 +69,7 @@ class UI_Aufbau_Mixin:
         self._seiten_widget_merken(self.patient_feld, k.SEITEN_FELD_BREITE, k.SEITEN_FELD_HOEHE)
         patient_kopf_layout.addWidget(self.patient_feld)
         self.button_patient_wechseln = self._knopf(
-            "Patient wechseln", self.patient_wechseln_klick, patient_kopf_layout, icon="patient_wechseln.svg")
+            "Patient wechseln", self.patient_wechseln_klick, patient_kopf_layout, icon="haus.svg")
         self.button_patient_wechseln.setToolTip("Zurück zur Patientenauswahl. Geht nur im Hauptmenü.")
         # Gehoert zum Patienten, nicht zu den Funktionen: ohne Linien und mit
         # Abstand nach unten. Der Abstand waechst mit "Knöpfe links" und
@@ -145,27 +145,22 @@ class UI_Aufbau_Mixin:
         self.knopf_layout.addWidget(self.isolieren_wahl_container)
         self.isolieren_wahl_container.setVisible(False)
 
-        # --- Malen-Wahl (manuell + automatisch per Farberkennung) ---
+        # --- Malen-Wahl (manuell oder schwarzer Stift) ---
+        # Erst die Wahl, das Malen startet erst mit "Manuell einzeichnen".
+        # Waehrend gemalt wird, steht nur noch "Fertig" da.
         self.malen_wahl_container = QWidget()
         malen_wahl_layout = self._seiten_layout(self.malen_wahl_container)
-        self.button_weiter_malen = self._knopf("Fertig manuell\ngemalt", self.weiter_klick_malen, malen_wahl_layout)
+        self.button_weiter_malen = self._knopf("Fertig manuell\ngezeichnet", self.weiter_klick_malen, malen_wahl_layout)
         self.button_weiter_malen.setVisible(False)
-        # Der Standardfall: schwarzer Stift auf heller Haut. Braucht weder
-        # Pipette noch Farbwahl, weil Schwellwert und Bildaufbereitung fest
-        # sind. Steht deshalb ueber der allgemeinen Variante.
+        self.button_manuell_einzeichnen = self._knopf(
+            "Manuell einzeichnen", self.manuell_einzeichnen_klick, malen_wahl_layout)
+        # Schwarzer Stift auf heller Haut. Braucht weder Pipette noch
+        # Farbwahl, weil Schwellwert und Bildaufbereitung fest sind. Das
+        # alte "Automatisch einzeichnen" mit Farbwahl ist raus, es ging nicht
+        # gut.
         self.button_stift_einzeichnen = self._knopf(
             k.STIFT_KNOPF_TEXT, self.stift_einzeichnen_klick, malen_wahl_layout)
         self.button_stift_einzeichnen.setToolTip(k.STIFT_KNOPF_HILFE)
-
-        self.button_automatisch_einzeichnen = self._knopf(
-            "Automatisch einzeichnen", self.automatisch_einzeichnen_klick, malen_wahl_layout)
-
-        self.einzeichnen_farbwahl = FarbAuswahlWidget(standard_farbe="#000000")
-        self.einzeichnen_farbwahl.button_pipette.clicked.connect(
-            lambda: self.pipette_aktivieren(self.einzeichnen_farbwahl))
-        self._farbwahl_merken(self.einzeichnen_farbwahl)
-        malen_wahl_layout.addSpacing(k.SEITEN_GRUPPEN_ABSTAND)
-        malen_wahl_layout.addWidget(self.einzeichnen_farbwahl)
 
         self.knopf_layout.addWidget(self.malen_wahl_container)
         self.malen_wahl_container.setVisible(False)
@@ -221,14 +216,18 @@ class UI_Aufbau_Mixin:
         self.knopf_layout.addWidget(self.volumen_container)
         self.volumen_container.setVisible(False)
 
+        self.knopf_layout.addStretch(1)
+
         # --- Navigation ---
+        # Ganz unten in der Leiste, hinter dem Stretch. Sichtbar genau dann,
+        # wenn das Hauptmenue weg ist, das regelt der eventFilter auf
+        # haupt_buttons_container in userinterface.py, sonst niemand.
         self.navigatecontainer = QWidget()
         navigate_layout = self._seiten_layout(self.navigatecontainer)
-        self._knopf("Zurück zum Hauptmenü", self.lade_main_menu, navigate_layout)
+        self.button_hauptmenue = self._knopf(
+            "Zurück zum\nHauptmenü", self.lade_main_menu, navigate_layout, icon="zurueck.svg")
         self.knopf_layout.addWidget(self.navigatecontainer)
         self.navigatecontainer.setVisible(False)
-
-        self.knopf_layout.addStretch(1)
 
         # --- Leiste ganz links ins Haupt-Layout ---
         # Die Knopf-Spalte in einer Scroll-Flaeche: bei grossen Knoepfen wuerde

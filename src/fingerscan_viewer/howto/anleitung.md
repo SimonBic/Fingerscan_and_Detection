@@ -18,7 +18,7 @@ Bitte legen Sie einen Root-Ordner fest, in welchem die Scans gespeichert werden 
 
 Nach "Software starten" erscheinen alle Patienten des Root-Ordners als Kacheln. Über das Suchfeld lässt sich die Liste nach dem Namen filtern, bleibt nur noch ein Patient übrig, öffnet ihn die Eingabetaste. Ein Klick auf eine Kachel öffnet den Patienten. Ab dann zeigt die Software nur noch diesen einen Patienten, andere Patienten sind nicht zu sehen.
 
-Oben links stehen Name und der Knopf "Patient wechseln", der zurück zur Auswahl führt. Das geht nur im Hauptmenü, ein laufender Arbeitsschritt muss erst abgeschlossen oder mit "Zurück zum Hauptmenü" abgebrochen werden.
+Oben links stehen Name und der Knopf "Patient wechseln" mit dem Haus, der zurück zur Auswahl führt. Das geht nur im Hauptmenü, ein laufender Arbeitsschritt muss erst abgeschlossen oder mit "Zurück zum Hauptmenü" abgebrochen werden.
 
 ### Neuen Patienten anlegen
 
@@ -54,7 +54,7 @@ Ein Klick auf ein Piktogramm lädt den Scan in den Viewer, das Piktogramm des ge
 
 Die Leiste hat zwei Größen. Klein zeigt sie nur die Überschriften und die oberste Reihe Piktogramme. Ein Klick auf den Pfeil "^" in der Mitte des blauen Strichs fährt sie hoch, dann nimmt sie gut ein Drittel des Fensters ein und zeigt den Baum darunter. Ein zweiter Klick macht sie wieder klein. Passt der Baum auch offen nicht ganz hinein, kann die Leiste in beide Richtungen gescrollt werden. Die zuletzt gewählte Größe bleibt nach einem Neustart erhalten.
 
-Die Leiste links mit den Funktionen hat ebenfalls zwei Größen. Offen steht in jedem Feld links der Name und rechts das Icon. Ein Klick auf den Pfeil "‹" in der Mitte des blauen Strichs macht sie schmal, dann sind nur noch die Icons zu sehen und der Viewer bekommt mehr Platz. Fährt man mit der Maus über ein Icon, erscheint der Name. Der Pfeil "›" klappt die Leiste wieder auf. In den Untermenüs, z. B. beim Isolieren oder Vermessen, gibt es keine Icons, dort klappt die Leiste von selbst auf und der Pfeil ist grau. Zurück im Hauptmenü wird sie wieder schmal, wenn sie vorher schmal war. Auch diese Einstellung bleibt nach einem Neustart erhalten.
+Die Leiste links mit den Funktionen hat ebenfalls zwei Größen. Offen steht in jedem Feld links der Name und rechts das Icon. Ein Klick auf den Pfeil "‹" in der Mitte des blauen Strichs macht sie schmal, dann sind nur noch die Icons zu sehen und der Viewer bekommt mehr Platz. Fährt man mit der Maus über ein Icon, erscheint der Name. Der Pfeil "›" klappt die Leiste wieder auf. In den Untermenüs, z. B. beim Isolieren oder Vermessen, gibt es keine Icons, dort klappt die Leiste von selbst auf und der Pfeil ist grau. Ganz unten in der Leiste steht dann immer "Zurück zum Hauptmenü" mit dem Zurück-Pfeil, damit lässt sich jeder Arbeitsschritt abbrechen. Zurück im Hauptmenü wird sie wieder schmal, wenn sie vorher schmal war. Auch diese Einstellung bleibt nach einem Neustart erhalten.
 
 Bedeutung der Piktogramme (erscheinen erst, wenn der jeweilige Scan vorhanden ist):
 
@@ -114,7 +114,7 @@ Aus demselben Original lassen sich beliebig viele Finger isolieren, jeder bekomm
 
 ## 5. Bereiche einzeichnen, wie z. B. ein Taubheitsareal
 
-Auf "Bereich einzeichnen" klicken, dann mit Rechtsklick Punkte setzen und den Bereich einzeichnen. Die Fläche schließt sich automatisch, wenn der Startpunkt ein zweites Mal angeklickt wird (bzw. < 1 mm in der Nähe). Dann auf "Fertig manuell gemalt" klicken, die passende Farbe wählen und der Markierung einen Namen geben. Das eingezeichnete Areal ist jetzt unter dem Stift-Piktogramm verfügbar, es hängt in der Zeitleiste unter dem Scan, auf dem es eingezeichnet wurde. Es kann für die 2D- oder auch die 3D-Heatmap als Genesungsverlaufsanzeige verwendet werden. Es ist ebenfalls möglich, einen Bereich automatisch einzeichnen zu lassen, indem man die Randfarbe auswählt, welche auf dem Scan vorhanden ist, z. B. ein schwarzer Kreis auf der Hand. Diese kann man mit einem Klick auf die Pipette wählen, der darauf folgende Klick wählt dann exakt die Farbe des darunterliegenden Pixels aus. Sie ist dann im Vorschaufenster links zu erkennen. Dann auf "Automatisch einzeichnen" klicken und die jeweilige Farbe auswählen. Diese automatische Funktion ist aber noch nicht vollendet, sie sollte aber in späteren Updates korrekt funktionieren.
+Auf "Bereich einzeichnen" und dann auf "Manuell einzeichnen" klicken, dann mit Rechtsklick Punkte setzen und den Bereich einzeichnen. Die Fläche schließt sich automatisch, wenn der Startpunkt ein zweites Mal angeklickt wird (bzw. < 1 mm in der Nähe). Dann auf "Fertig manuell gezeichnet" klicken, die passende Farbe wählen und der Markierung einen Namen geben. Das eingezeichnete Areal ist jetzt unter dem Stift-Piktogramm verfügbar, es hängt in der Zeitleiste unter dem Scan, auf dem es eingezeichnet wurde. Es kann für die 2D- oder auch die 3D-Heatmap als Genesungsverlaufsanzeige verwendet werden.
 
 ---
 
