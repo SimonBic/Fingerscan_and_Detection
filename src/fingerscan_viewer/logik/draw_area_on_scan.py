@@ -113,9 +113,13 @@ def landmarken_picking_einrichten(plotter: p_v.Plotter, pfad_zeichnen_neu_starte
         def taste_callback():
             print(f"Landmark-Modus: naechster Linksklick setzt '{name}'")
             plotter.disable_picking()  # Pfad-Zeichnen kurz pausieren
+            # picker="cell": das erste Dreieck unter der Maus, also die
+            # sichtbare Seite. Der Standard (Punkt-Picker) nimmt den Netzpunkt
+            # naechst am Strahl und erwischt so manchmal die Rueckseite.
             plotter.enable_point_picking(
                 callback=landmark_setzen(name),
                 left_clicking=True,
+                picker="cell",
                 use_picker=True,
                 show_message=False,
                 show_point=True,

@@ -284,7 +284,10 @@ def isolate_finger(path: str,
 
     #War vorher noch ein Picking aktiv (z.B. vom Zeichnen), wirft pyvista sonst einen PyVistaPickingError
     plotter.disable_picking()
-    plotter.enable_point_picking(callback=punkt_gesetzt, use_picker=True, show_point=False)
+    #picker="cell": das erste Dreieck unter der Maus, also die sichtbare Seite.
+    #Der Standard (Punkt-Picker) nimmt den Netzpunkt naechst am Strahl und
+    #erwischt so manchmal die Rueckseite des Fingers.
+    plotter.enable_point_picking(callback=punkt_gesetzt, picker="cell", use_picker=True, show_point=False)
     yield letzten_punkt_entfernen
     plotter.disable_picking()
     if len(punkte) < 2:

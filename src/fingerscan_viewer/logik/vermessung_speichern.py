@@ -368,7 +368,17 @@ def speichere_vermessung(aktuelle_teile: list, hand_mesh: p_v.PolyData,
         geometrien[f"vermessung_zahl_{nummer}"] = ziffer
 
     # 2) Die Hand ohne die Flaechen - mit ihrer echten Textur bzw. Vertex-Farben
-    for i, (pv_mesh, tex) in enumerate(rest_teile):
+    geometrien.update(_hand_geometrien(rest_teile))
+
+    _szene_speichern(geometrien, ziel_ordner, save_path, scan_ordner)
+    print(f"Vermessung ({len(messungen)} Flaechen) gespeichert unter: {save_path}")
+    return save_path
+
+
+def _hand_geometrien(teile: list) -> dict:
+    # Die Scan-Teile als trimesh, mit ihrer echten Textur bzw. Vertex-Farben
+    geometrien = {}
+    for i, (pv_mesh, tex) in enumerate(teile):
         dreiecks_mesh = pv_mesh.triangulate()
         faces = dreiecks_mesh.faces.reshape(-1, 4)[:, 1:]
 
@@ -390,8 +400,11 @@ def speichere_vermessung(aktuelle_teile: list, hand_mesh: p_v.PolyData,
             continue
 
         geometrien[f"scan_teil_{i}"] = tmesh
+    return geometrien
 
-    # Erst jetzt anlegen, oben kann noch etwas schiefgehen
+
+def _szene_speichern(geometrien: dict, ziel_ordner: Path, save_path: Path, scan_ordner: Path) -> None:
+    # Erst jetzt anlegen, vorher kann beim Bauen noch etwas schiefgehen
     ziel_ordner.mkdir(parents=True)
     try:
         trimesh.Scene(geometrien).export(str(save_path))
@@ -401,7 +414,130 @@ def speichere_vermessung(aktuelle_teile: list, hand_mesh: p_v.PolyData,
         shutil.rmtree(ziel_ordner, ignore_errors=True)
         raise
 
-    print(f"Vermessung ({len(messungen)} Flaechen) gespeichert unter: {save_path}")
+
+# ---------- Strecken ----------
+
+# Normalen und Suchbaum der zuletzt benutzten Hand, wie beim Strahlen-Baum
+_hand_daten_cache = {"schluessel": None, "normalen": None, "baum": None}
+
+
+def _hand_daten(hand_mesh: p_v.PolyData) -> tuple:
+    #Punktnormalen der ganzen Hand mit einheitlicher Wicklung, dazu ein
+    #Suchbaum ueber ihre Punkte. Ob die Normalen nach aussen oder innen
+    #zeigen, ist damit noch offen, das prueft _aussen_vorzeichen je Strecke.
+    schluessel = (id(hand_mesh), hand_mesh.n_points, hand_mesh.n_cells)
+    if _hand_daten_cache["schluessel"] != schluessel:
+        mit = hand_mesh.compute_normals(point_normals=True, cell_normals=False, consistent_normals=True,
+                                        auto_orient_normals=False, split_vertices=False)
+        _hand_daten_cache.update(schluessel=schluessel, normalen=np.asarray(mit.point_normals, dtype=float),
+                                 baum=cKDTree(np.asarray(hand_mesh.points)))
+    return _hand_daten_cache["normalen"], _hand_daten_cache["baum"]
+
+
+def _normale_an(hand_mesh: p_v.PolyData, punkt: np.ndarray) -> np.ndarray:
+    # Normale am naechsten Handpunkt. Laufen dort viele Dreiecke zusammen und
+    # ist sie leer, das Mittel der Nachbarn.
+    normalen, baum = _hand_daten(hand_mesh)
+    _, naechste = baum.query(np.asarray(punkt, dtype=float), k=12)
+    normale = normalen[naechste[0]]
+    if np.linalg.norm(normale) < 1e-9:
+        normale = normalen[naechste].sum(axis=0)
+    return normale
+
+
+def _strecken_normalen(pfad: np.ndarray, hand_mesh: p_v.PolyData) -> np.ndarray:
+    #Nach aussen zeigende Normale an jedem Punkt des Pfads. Die Wicklung ist
+    #ueber die ganze Hand einheitlich, also reicht eine Pruefung an der Mitte
+    #des Pfads fuer alle Punkte.
+    normalen, baum = _hand_daten(hand_mesh)
+    _, ids = baum.query(np.asarray(pfad, dtype=float))
+    entlang = normalen[ids]
+    mitte = len(pfad) // 2
+    roh = _normale_an(hand_mesh, pfad[mitte])
+    geprueft = _normale_nach_aussen(hand_mesh, pfad[mitte], roh)
+    return entlang if np.dot(geprueft, roh) > 0 else -entlang
+
+
+def baue_schlauch(pfad: np.ndarray, hand_mesh: p_v.PolyData) -> p_v.PolyData:
+    #Duenner Schlauch entlang des Pfads. Die Mittellinie wird um den Radius
+    #nach aussen gehoben, dann liegt der Schlauch auf der Haut auf, statt zur
+    #Haelfte darin zu stecken.
+    pfad = np.asarray(pfad, dtype=float)
+    normalen = _strecken_normalen(pfad, hand_mesh)
+    laenge = np.linalg.norm(normalen, axis=1, keepdims=True)
+    normalen = np.divide(normalen, laenge, out=np.zeros_like(normalen), where=laenge > 1e-9)
+    punkte = pfad + normalen * k.STRECKE_SCHLAUCH_VERSATZ
+    # Doppelte Punkte hintereinander mag der Schlauch-Filter nicht
+    behalten = np.r_[True, np.linalg.norm(np.diff(punkte, axis=0), axis=1) > 1e-6]
+    punkte = punkte[behalten]
+    linie = p_v.PolyData(punkte)
+    linie.lines = np.r_[len(punkte), np.arange(len(punkte))]
+    return linie.tube(radius=k.STRECKE_SCHLAUCH_RADIUS, n_sides=10, capping=True)
+
+
+def platzierung_an_strecke(pfad: np.ndarray, hand_mesh: p_v.PolyData) -> tuple:
+    #Position, Normale und 'oben'-Richtung fuer die Nummer einer Strecke.
+    #In der Mitte des Pfads (nach Laenge), aber zur Seite geschoben, damit
+    #sie die Linie nicht verdeckt, und wieder auf die Haut gezogen.
+    pfad = np.asarray(pfad, dtype=float)
+    bis_hier = np.r_[0.0, np.cumsum(np.linalg.norm(np.diff(pfad, axis=0), axis=1))]
+    i = int(np.clip(np.searchsorted(bis_hier, bis_hier[-1] / 2), 0, len(pfad) - 1))
+    mitte = pfad[i]
+    richtung = pfad[min(i + 1, len(pfad) - 1)] - pfad[max(i - 1, 0)]
+
+    normale = _normale_nach_aussen(hand_mesh, mitte, _normale_an(hand_mesh, mitte))
+    normale = normale / np.linalg.norm(normale)
+    seite = np.cross(normale, richtung)
+    position = mitte
+    if np.linalg.norm(seite) > 1e-9:
+        seite /= np.linalg.norm(seite)
+        ziel = mitte + seite * (k.STRECKE_ZIFFER_HOEHE * 0.8 + 2 * k.STRECKE_SCHLAUCH_RADIUS)
+        neben = np.asarray(hand_mesh.points[hand_mesh.find_closest_point(ziel)])
+        # Springt der naechste Punkt woanders hin (z.B. auf den Nachbarfinger),
+        # bleibt die Nummer lieber auf dem Pfad
+        if np.linalg.norm(neben - ziel) < k.STRECKE_ZIFFER_HOEHE:
+            position = neben
+            normale = _normale_nach_aussen(hand_mesh, position, _normale_an(hand_mesh, position))
+            normale = normale / np.linalg.norm(normale)
+
+    # Isolierte Finger liegen entlang Z, das ist die natuerliche Leserichtung
+    hoch = np.array([0.0, 0.0, 1.0])
+    if abs(np.dot(hoch, normale)) > 0.95:
+        hoch = np.array([1.0, 0.0, 0.0])
+    return position, normale, hoch
+
+
+def baue_zahl_fuer_strecke(pfad: np.ndarray, hand_mesh: p_v.PolyData, nummer: int) -> p_v.PolyData:
+    position, normale, hoch = platzierung_an_strecke(pfad, hand_mesh)
+    hoehe = passende_ziffer_hoehe(hand_mesh, position, normale, k.STRECKE_ZIFFER_HOEHE)
+    return zahl_auf_oberflaeche(str(nummer), position, normale, hoch, hoehe)
+
+
+def speichere_strecken(aktuelle_teile: list, hand_mesh: p_v.PolyData,
+                       strecken: list, scan_ordner: Path) -> Path:
+    #Schreibt den Scan mit den Strecken als roten Schlaeuchen und ihren
+    #Nummern als OBJ, in einen eigenen Ordner unter vermessene_scans wie die
+    #Flaechen. Die Hand selbst bleibt unveraendert. 'strecken' ist die Liste
+    #aus der UI, je Eintrag mindestens {"pfad": Punkte entlang der Haut}.
+    if not strecken:
+        raise ValueError("Keine Strecken zum Speichern vorhanden.")
+
+    ziel_ordner, ziel_name = vermessungs_ordner(scan_ordner)
+    save_path = ziel_ordner / f"{ziel_name}.obj"
+
+    geometrien = {}
+    for nummer, strecke in enumerate(strecken, start=1):
+        schlauch = _als_trimesh(baue_schlauch(strecke["pfad"], hand_mesh))
+        _flaches_material(schlauch, k.MESSUNG_FARBE)
+        geometrien[f"strecke_{nummer}"] = schlauch
+
+        ziffer = _als_trimesh(baue_zahl_fuer_strecke(strecke["pfad"], hand_mesh, nummer))
+        _flaches_material(ziffer, k.ZAHL_FARBE)
+        geometrien[f"strecke_zahl_{nummer}"] = ziffer
+
+    geometrien.update(_hand_geometrien(aktuelle_teile))
+    _szene_speichern(geometrien, ziel_ordner, save_path, scan_ordner)
+    print(f"Vermessung ({len(strecken)} Strecken) gespeichert unter: {save_path}")
     return save_path
 
 
@@ -479,6 +615,53 @@ def schreibe_ergebnis_liste(messungen: list, ziel_ordner: Path, ziel_name: str,
         blatt.cell(row=bezug_zeile, column=2, value=round(finger_flaeche_mm2, 1))
 
     for spalte, breite in zip("ABCD", (42 if mit_anteil else 16, 16, 16, 16)):
+        blatt.column_dimensions[spalte].width = breite
+
+    mappe.save(str(pfad))
+    print(f"Ergebnisliste gespeichert unter: {pfad}")
+    return pfad
+
+
+def schreibe_strecken_liste(strecken: list, ziel_ordner: Path, ziel_name: str):
+    #Wie schreibe_ergebnis_liste, nur fuer Strecken: je Strecke Laenge,
+    #Anzahl der gesetzten Punkte und die Teilstrecken zwischen ihnen. Liegt
+    #ebenso direkt in 'vermessene_scans' neben dem Scan-Ordner. Gibt den Pfad
+    #zurueck, oder None, wenn openpyxl fehlt.
+    try:
+        from openpyxl import Workbook
+        from openpyxl.styles import Font
+    except ImportError:
+        print("openpyxl ist nicht installiert - Excel-Liste wird uebersprungen.")
+        return None
+
+    pfad = Path(ziel_ordner) / f"{ziel_name}.xlsx"
+
+    mappe = Workbook()
+    blatt = mappe.active
+    blatt.title = "Strecken"
+
+    blatt["A1"] = "Scan"
+    blatt["B1"] = ziel_name
+    blatt["A2"] = "Datum"
+    blatt["B2"] = date.today().isoformat()
+
+    kopf_zeile = 4
+    for spalte, titel in enumerate(["Nr", "Laenge [mm]", "Punkte", "Teilstrecken [mm]"], start=1):
+        blatt.cell(row=kopf_zeile, column=spalte, value=titel).font = Font(bold=True)
+
+    for i, strecke in enumerate(strecken, start=1):
+        zeile = kopf_zeile + i
+        blatt.cell(row=zeile, column=1, value=i)
+        blatt.cell(row=zeile, column=2, value=round(strecke["laenge_mm"], 1))
+        blatt.cell(row=zeile, column=3, value=strecke["punkte_anzahl"])
+        blatt.cell(row=zeile, column=4, value=" + ".join(f"{t:.1f}" for t in strecke["teil_laengen"]))
+
+    summen_zeile = kopf_zeile + len(strecken) + 1
+    blatt.cell(row=summen_zeile, column=1, value="Summe").font = Font(bold=True)
+    blatt.cell(row=summen_zeile, column=2,
+               value=round(sum(s["laenge_mm"] for s in strecken), 1)).font = Font(bold=True)
+
+    for spalte, breite in zip("ABCD", (16, 16, 10, 32)):
         blatt.column_dimensions[spalte].width = breite
 
     mappe.save(str(pfad))

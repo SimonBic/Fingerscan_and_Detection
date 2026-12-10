@@ -30,7 +30,7 @@ Zwei Wege, eine markierte Fläche (z. B. den Bereich ohne Gefühl) auf dem Scan 
 
 ### Vermessen
 
-- **Strecke** - geodätischer Abstand zwischen zwei Punkten, entlang der Oberfläche gemessen, nicht Luftlinie
+- **Strecken** - geodätischer Abstand entlang der Oberfläche, nicht Luftlinie, über beliebig viele Punkte; mehrere Strecken nacheinander, als eigener Scan (Strecken als roter Schlauch mit Nummer) und als Excel-Liste speicherbar
 - **Fläche / Umfang** - der zuletzt eingezeichnete Bereich
 - **Volumen**, in drei Varianten:
   - ganzer isolierter Finger

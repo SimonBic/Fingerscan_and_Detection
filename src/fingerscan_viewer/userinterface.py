@@ -43,7 +43,8 @@ from logik.messungen import (
     volumen_ab_fingerzwischenfalte,
     flaeche_ab_fingerzwischenfalte,
     flaeche_oberhalb_falte,
-    volumen_gesamtes_mesh)
+    volumen_gesamtes_mesh,
+    geodaetischer_abschnitt)
 from ui_unterklassen.hauptmenue.farbauswahl_widget import FarbAuswahlWidget
 from logik.isolate_finger import isolate_finger, berechne_schnitt
 from logik.scan_laden_speichern import (
@@ -61,7 +62,11 @@ from logik.draw_area_on_scan import (
 from logik.vermessung_speichern import (
     baue_zahl_fuer_messung,
     speichere_vermessung,
-    schreibe_ergebnis_liste)
+    schreibe_ergebnis_liste,
+    baue_zahl_fuer_strecke,
+    baue_schlauch,
+    speichere_strecken,
+    schreibe_strecken_liste)
 from logik.heatmap3D import (
     bereiche_in_markierung,
     speichere_genesungsverlauf,
@@ -148,6 +153,11 @@ class HauptFenster(UI_Aufbau_Mixin, QMainWindow):
         # Feld ueber die ganze Hand, damit faerbt speichere_vermessung die Hand
         # genau an der gezeichneten Linie ein.
         self.vermessungen = []
+        # Strecken vermessen: die fertigen Strecken, je Eintrag {"pfad",
+        # "laenge_mm", "teil_laengen", "punkte_anzahl", "actors"}, und die
+        # gerade offene (siehe _neue_offene_strecke)
+        self.strecken = []
+        self._offene_strecke = None
         self.ebenen_kontext = None
         self.isolieren_phase = None
         self.genesungsverlauf_warteschlange = []
@@ -429,10 +439,13 @@ class HauptFenster(UI_Aufbau_Mixin, QMainWindow):
         self.isolieren_wahl_container.setVisible(False)
         self.malen_wahl_container.setVisible(False)
         self.vermessen_malen_container.setVisible(False)
+        self.strecken_container.setVisible(False)
         self.farbe_wahl_container.setVisible(False)
         self.vermessung_wahl_container.setVisible(False)
         self.volumen_container.setVisible(False)
         self.vermessungen.clear()
+        self.strecken = []
+        self._offene_strecke = None
         for button in (self.overlay_buttons):
             button.setVisible(False)
         # Direkt nach dem Oeffnen eines Patienten ist noch kein Scan geladen
@@ -1668,32 +1681,196 @@ class HauptFenster(UI_Aufbau_Mixin, QMainWindow):
         self.haupt_buttons_container.setVisible(False)
         self.vermessung_wahl_container.setVisible(True)
 
-    def strecke_messen_klick(self):
+    # ---------- Strecken vermessen ----------
+    # Wie die Flaechen: beliebig viele Strecken nacheinander, jede mit
+    # beliebig vielen Punkten. Zwischen je zwei Punkten der kuerzeste Weg
+    # ueber die Haut (geodaetisch), die Laenge ist die Summe. Gespeichert wird
+    # ein eigener vermessener Scan mit den Strecken als Schlauch, dazu die
+    # Excel-Liste.
+
+    def strecken_vermessen_start(self):
+        if self.aktueller_ordner is None:
+            self.hinweis_label.setText("Erst einen Scan laden!")
+            print("Measuring distances needs a loaded scan")
+            return
+        print("Measuring distances started, right click the points, then finish every distance with the button")
         self.zeige_basis_mesh_neu()
-        self.plotter.disable_picking()
+        self.strecken = []
+        self._offene_strecke = self._neue_offene_strecke()
         self.vermessung_wahl_container.setVisible(False)
-        self.hinweis_label.setText("2x rechtsklicken: Start- und Endpunkt der Strecke.")
-        print("Distance measuring started, right click the start point and the end point")
+        self.strecken_container.setVisible(True)
+        self._zeige_strecken()
+        self._strecken_picking_starten()
 
-        hand_mesh = self.aktuelles_hand_mesh
-        punkte_indices = []
+    def _strecken_picking_starten(self):
+        self.plotter.disable_picking()
+        # picker="cell": das erste Dreieck unter der Maus, also die sichtbare
+        # Seite. Der Standard (Punkt-Picker) nimmt den Netzpunkt naechst am
+        # Strahl und erwischt so manchmal die Rueckseite des Fingers.
+        self.plotter.enable_point_picking(callback=self._strecken_punkt_gesetzt, tolerance=0.01, picker="cell",
+                                          use_picker=True, show_point=False, show_message=False)
 
-        def punkt_geklickt(punkt, picker):
-            punkte_indices.append(hand_mesh.find_closest_point(punkt))
-            if len(punkte_indices) == 2:
-                self.plotter.disable_picking()
-                pfad = hand_mesh.geodesic(punkte_indices[0], punkte_indices[1])
-                distanz = np.linalg.norm(np.diff(pfad.points, axis=0), axis=1).sum()
-                self.hinweis_label.setText(f"Strecke auf der Oberfläche: {distanz:.1f} mm")
-                print(f"Distance along the surface: {distanz:.1f} mm over {pfad.n_points} path points")
-                self.haupt_buttons_container.setVisible(True)
+    @staticmethod
+    def _neue_offene_strecke():
+        #ids: Handpunkte der Klicks, abschnitte: [(punkte, laenge)] zwischen
+        #je zwei Klicks, die Actors: was davon im Viewer steht
+        return {"ids": [], "abschnitte": [], "punkt_actors": [], "linien_actors": []}
 
-        self.plotter.enable_point_picking(callback=punkt_geklickt, 
-                                          tolerance = 0.01,  
-                                          use_picker=True, 
-                                          show_point=True, 
-                                          color="red", 
-                                          point_size=20)
+    def _strecken_punkt_gesetzt(self, punkt, picker=None):
+        hand = self.aktuelles_hand_mesh
+        offen = self._offene_strecke
+        if hand is None or offen is None:
+            return
+        punkt_id = int(hand.find_closest_point(punkt))
+        # Zweimal auf dieselbe Stelle gibt keinen Abschnitt
+        if offen["ids"] and punkt_id == offen["ids"][-1]:
+            return
+        if offen["ids"]:
+            punkte, laenge = geodaetischer_abschnitt(hand, offen["ids"][-1], punkt_id)
+            offen["abschnitte"].append((punkte, laenge))
+            # Derselbe Schlauch wie im gespeicherten Scan. Eine Linie direkt
+            # auf der Haut verschwindet stellenweise darin.
+            offen["linien_actors"].append(self.plotter.add_mesh(
+                baue_schlauch(punkte, hand), color=k.STRECKE_FARBE_OFFEN,
+                pickable=False, reset_camera=False))
+            print(f"Point {len(offen['ids']) + 1} set, this part is {laenge:.1f} mm along the surface")
+        else:
+            print(f"Distance {len(self.strecken) + 1} started")
+        offen["ids"].append(punkt_id)
+        # Die Kugeln und Linien sind nicht anklickbar, Rechtsklicks treffen nur die Hand
+        offen["punkt_actors"].append(self.plotter.add_mesh(
+            p_v.Sphere(radius=k.STRECKE_PUNKT_RADIUS, center=np.asarray(hand.points[punkt_id])),
+            color=k.STRECKE_FARBE_OFFEN, pickable=False, reset_camera=False))
+        self._zeige_strecken()
+
+    def _zeige_strecken(self):
+        # Kurz halten, das Hinweisfeld bricht nicht um
+        offen = self._offene_strecke
+        nummer = len(self.strecken) + 1
+        if offen and offen["ids"]:
+            laenge = sum(l for _, l in offen["abschnitte"])
+            zeilen = [f"Strecke {nummer}: {len(offen['ids'])} Punkt(e), {laenge:.1f} mm"]
+        else:
+            zeilen = [f"Strecke {nummer}: Punkte mit Rechtsklick setzen, dann 'Strecke abschließen'."]
+        if self.strecken:
+            zeilen.append("  ".join(f"{i}: {s['laenge_mm']:.1f} mm" for i, s in enumerate(self.strecken, start=1)))
+        self.hinweis_label.setText("\n".join(zeilen))
+
+    def _actors_entfernen(self, actors):
+        for actor in actors:
+            if actor is not None:
+                self.plotter.remove_actor(actor, reset_camera=False)
+        self.plotter.render()
+
+    def strecke_abschliessen_klick(self):
+        offen = self._offene_strecke
+        if offen is None:
+            return
+        if len(offen["ids"]) < 2:
+            self.hinweis_label.setText("Eine Strecke braucht mindestens zwei Punkte.")
+            print("A distance needs at least two points")
+            return
+        self._strecke_abschliessen()
+        self._zeige_strecken()
+
+    def _strecke_abschliessen(self):
+        offen = self._offene_strecke
+        # Die Abschnitte aneinanderhaengen, der Stosspunkt steht in beiden
+        pfad = np.vstack([offen["abschnitte"][0][0]] + [p[1:] for p, _ in offen["abschnitte"][1:]])
+        teil_laengen = [laenge for _, laenge in offen["abschnitte"]]
+        nummer = len(self.strecken) + 1
+        for actor in offen["punkt_actors"] + offen["linien_actors"]:
+            if actor is not None:
+                actor.prop.color = k.STRECKE_FARBE_FERTIG
+        zahl_actor = self.plotter.add_mesh(
+            baue_zahl_fuer_strecke(pfad, self.aktuelles_hand_mesh, nummer),
+            color="white", pickable=False, reset_camera=False)
+        self.strecken.append({
+            "pfad": pfad,
+            "laenge_mm": float(sum(teil_laengen)),
+            "teil_laengen": teil_laengen,
+            "punkte_anzahl": len(offen["ids"]),
+            "actors": offen["punkt_actors"] + offen["linien_actors"] + [zahl_actor],
+        })
+        self._offene_strecke = self._neue_offene_strecke()
+        self.plotter.render()
+        print(f"Distance {nummer} finished: {sum(teil_laengen):.1f} mm over {len(offen['ids'])} points")
+
+    def strecke_punkt_zuruecknehmen(self):
+        offen = self._offene_strecke
+        if not offen or not offen["ids"]:
+            self.hinweis_label.setText("Die offene Strecke hat keinen Punkt zum Zurücknehmen.")
+            print("The open distance has no point to take back")
+            return
+        offen["ids"].pop()
+        entfernen = [offen["punkt_actors"].pop()]
+        if offen["abschnitte"]:
+            offen["abschnitte"].pop()
+            entfernen.append(offen["linien_actors"].pop())
+        self._actors_entfernen(entfernen)
+        print(f"Last point taken back, the open distance has {len(offen['ids'])} point(s) left")
+        self._zeige_strecken()
+
+    def letzte_strecke_zuruecknehmen(self):
+        # Erst die offene Strecke, wenn sie schon Punkte hat, sonst die letzte fertige
+        offen = self._offene_strecke
+        if offen and offen["ids"]:
+            self._actors_entfernen(offen["punkt_actors"] + offen["linien_actors"])
+            self._offene_strecke = self._neue_offene_strecke()
+            print("The open distance was discarded")
+        elif self.strecken:
+            strecke = self.strecken.pop()
+            self._actors_entfernen(strecke["actors"])
+            print(f"Distance {len(self.strecken) + 1} taken back, {len(self.strecken)} left")
+        else:
+            self.hinweis_label.setText("Es gibt nichts zurückzunehmen.")
+            print("Nothing to take back, no distance measured yet")
+            return
+        self._zeige_strecken()
+
+    def strecken_speichern_klick(self):
+        # Eine offene Strecke mit mindestens zwei Punkten zaehlt mit
+        offen = self._offene_strecke
+        if offen and len(offen["ids"]) >= 2:
+            self._strecke_abschliessen()
+        if not self.strecken:
+            self.hinweis_label.setText("Noch keine Strecke mit mindestens zwei Punkten gesetzt!")
+            print("No distance measured yet, nothing to save")
+            return
+
+        self.plotter.disable_picking()
+        scan_ordner = Path(self.aktueller_ordner)
+        print(f"Saving {len(self.strecken)} distance(s) for {scan_ordner.name}")
+        try:
+            obj_pfad = speichere_strecken(
+                self.aktuelle_teile, self.aktuelles_hand_mesh, self.strecken, scan_ordner)
+        except Exception as e:
+            self.hinweis_label.setText(f"Fehler: {e}")
+            print(f"Saving the measured scan failed: {e}")
+            self._strecken_picking_starten()
+            return
+        print(f"Measured scan saved in {obj_pfad.parent}")
+
+        # Wie bei den Flaechen: die Liste liegt neben dem Scan-Ordner, direkt
+        # in 'vermessene_scans', und heisst wie er
+        ziel_ordner = obj_pfad.parent
+        liste_pfad = schreibe_strecken_liste(self.strecken, ziel_ordner.parent, ziel_ordner.name)
+        anzahl = len(self.strecken)
+        gesamt = sum(s["laenge_mm"] for s in self.strecken)
+
+        self.strecken_container.setVisible(False)
+        self.lade_main_menu()
+        if liste_pfad is None:
+            print("Result list skipped, openpyxl is not installed")
+            self.hinweis_label.setText(
+                f"{anzahl} Strecke(n) gespeichert, zusammen {gesamt:.1f} mm\n"
+                "Excel-Liste übersprungen - openpyxl ist nicht installiert.")
+        else:
+            print(f"Result list written to {liste_pfad}")
+            self.hinweis_label.setText(
+                f"{anzahl} Strecke(n) gespeichert, zusammen {gesamt:.1f} mm\n"
+                f"Scan: {ziel_ordner}\nListe: {liste_pfad}")
+        self._scan_benennen(ziel_ordner)
 
     def volumen_messen_klick(self):
         print("Volume menu opened")
@@ -2005,10 +2182,13 @@ class HauptFenster(UI_Aufbau_Mixin, QMainWindow):
                 render_points_as_spheres=True, name="genesungsverlauf_nagel_marker"  
             )
 
+        # picker="cell": die sichtbare Seite, nicht der Netzpunkt naechst am
+        # Strahl (der kann auf der Rueckseite liegen)
         self.plotter.enable_point_picking(
-            callback=nagel_geklickt, 
+            callback=nagel_geklickt,
             tolerance = 0.01,
-            use_picker=True, 
+            picker="cell",
+            use_picker=True,
             show_point=False 
         )
 

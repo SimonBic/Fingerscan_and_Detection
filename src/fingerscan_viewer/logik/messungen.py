@@ -1,6 +1,9 @@
 import numpy as np
 import pyvista as p_v
 import vtk
+from scipy.spatial import cKDTree
+
+import konstanten as k
 from logik.farberkennung import finde_markierungs_punkte 
 
 def umfang_der_schnittkante(flaeche: p_v.PolyData, epsilon: float = 1e-3) -> float:
@@ -49,6 +52,97 @@ def berechne_flaeche_und_umfang(flaeche: p_v.PolyData, punkte: np.ndarray | None
         umfang = float(np.linalg.norm(np.diff(geschlossen, axis=0), axis=1).sum())
 
     return flaecheninhalt, umfang
+
+# Normalen und Zellen-Locator der zuletzt benutzten Hand, beim Spannen jedes
+# Abschnitts gebraucht
+_netz_cache = {"schluessel": None, "normalen": None, "locator": None, "dreiecke": None}
+
+
+def _netz_daten(hand_mesh: p_v.PolyData) -> tuple:
+    schluessel = (id(hand_mesh), hand_mesh.n_points, hand_mesh.n_cells)
+    if _netz_cache["schluessel"] != schluessel:
+        # Das Vorzeichen der Normalen ist hier egal, die Projektion auf die
+        # Tangentialebene ist fuer n und -n dieselbe
+        normalen = hand_mesh.compute_normals(point_normals=True, cell_normals=False,
+                                             auto_orient_normals=False, split_vertices=False).point_normals
+        locator = vtk.vtkStaticCellLocator()
+        locator.SetDataSet(hand_mesh)
+        locator.BuildLocator()
+        dreiecke = hand_mesh.faces.reshape(-1, 4)[:, 1:] if hand_mesh.is_all_triangles else None
+        _netz_cache.update(schluessel=schluessel, normalen=np.asarray(normalen, dtype=float),
+                           locator=locator, dreiecke=dreiecke)
+    return _netz_cache["normalen"], _netz_cache["locator"], _netz_cache["dreiecke"]
+
+
+def _gleichmaessig(punkte: np.ndarray, abstand: float) -> np.ndarray:
+    # Neu abtasten mit gleichem Abstand entlang der Linie, Endpunkte bleiben
+    bis_hier = np.r_[0.0, np.cumsum(np.linalg.norm(np.diff(punkte, axis=0), axis=1))]
+    anzahl = max(int(np.ceil(bis_hier[-1] / abstand)), 1)
+    t = np.linspace(0.0, bis_hier[-1], anzahl + 1)
+    return np.column_stack([np.interp(t, bis_hier, punkte[:, j]) for j in range(3)])
+
+
+def spanne_pfad(hand_mesh: p_v.PolyData, punkte: np.ndarray, punkt_ids: np.ndarray) -> np.ndarray:
+    #Zieht den Dijkstra-Pfad straff wie einen Faden ueber die Haut. Dijkstra
+    #laeuft nur entlang der Dreieckskanten und zickzackt deshalb auf einem
+    #unregelmaessigen Scan-Netz (an einer Testkugel 4,8 % zu lang und bis
+    #0,5 mm neben der Ideallinie). Gespannt liegt er auf der kuerzesten Linie.
+    #
+    #Grob nach fein: jeder innere Punkt rueckt halb zur Mitte seiner Nachbarn
+    #und wird wieder auf die Haut gelegt (Tangentialebene des naechsten
+    #Netzpunkts). Die Endpunkte, also die angeklickten Punkte, bleiben fest.
+    #Gelegt wird nur auf die Dreiecke um den Dijkstra-Pfad (ein paar Ringe
+    #ueber die Kanten des Netzes), sonst koennte der Faden auf einen
+    #Nachbarfinger springen, der zufaellig nah liegt. Zum Schluss jeder Punkt
+    #genau auf das Netz.
+    normalen, locator, dreiecke = _netz_daten(hand_mesh)
+    if len(punkte) < 3 or dreiecke is None:
+        return np.asarray(punkte, dtype=float)
+
+    drin = np.zeros(hand_mesh.n_points, dtype=bool)
+    drin[np.asarray(punkt_ids)] = True
+    for _ in range(k.STRECKE_SPANNEN_RINGE):
+        drin[dreiecke[drin[dreiecke].any(axis=1)].ravel()] = True
+    lokal = np.flatnonzero(drin)
+    lokal_punkte = np.asarray(hand_mesh.points)[lokal]
+    lokal_normalen = normalen[lokal]
+    baum = cKDTree(lokal_punkte)
+
+    pfad = np.asarray(punkte, dtype=float)
+    laenge = np.linalg.norm(np.diff(pfad, axis=0), axis=1).sum()
+    for abstand in k.STRECKE_SPANNEN_ABSTAENDE:
+        # Kurze Abschnitte gleich beim feineren Abstand anfangen
+        if abstand > laenge / 2 and abstand != k.STRECKE_SPANNEN_ABSTAENDE[-1]:
+            continue
+        pfad = _gleichmaessig(pfad, abstand)
+        if len(pfad) < 3:
+            continue
+        for _ in range(k.STRECKE_SPANNEN_SCHRITTE):
+            innen = pfad[1:-1] + 0.5 * ((pfad[:-2] + pfad[2:]) / 2 - pfad[1:-1])
+            _, naechste = baum.query(innen)
+            n = lokal_normalen[naechste]
+            hoehe = np.sum((innen - lokal_punkte[naechste]) * n, axis=1, keepdims=True)
+            pfad[1:-1] = innen - hoehe * n
+
+    # Genau auf das Netz legen
+    naechster = [0.0, 0.0, 0.0]
+    zelle, teil, abstand2 = vtk.reference(0), vtk.reference(0), vtk.reference(0.0)
+    for i in range(1, len(pfad) - 1):
+        locator.FindClosestPoint(pfad[i], naechster, zelle, teil, abstand2)
+        pfad[i] = naechster
+    return pfad
+
+
+def geodaetischer_abschnitt(hand_mesh: p_v.PolyData, von_id: int, bis_id: int) -> tuple:
+    #Ein Stueck einer Strecke: der kuerzeste Weg ueber die Oberflaeche (nicht
+    #Luftlinie) zwischen zwei Punkten der Hand. Dijkstra liefert den Weg
+    #entlang der Kanten, spanne_pfad zieht ihn straff. Rueckgabe: (punkte vom
+    #Start zum Ziel, Laenge in mm).
+    pfad = hand_mesh.geodesic(von_id, bis_id, keep_order=True)
+    punkte = spanne_pfad(hand_mesh, np.asarray(pfad.points), np.asarray(pfad["vtkOriginalPointIds"]))
+    laenge = float(np.linalg.norm(np.diff(punkte, axis=0), axis=1).sum())
+    return punkte, laenge
+
 
 def schneide_und_deckle(mesh: p_v.PolyData, normal: np.ndarray, origin: np.ndarray) -> p_v.PolyData:
     #Schneidet und deckelt, da sonst .volume eine falsche Ebene bei der Volumenberechnug von einem nicht wasserdichten 

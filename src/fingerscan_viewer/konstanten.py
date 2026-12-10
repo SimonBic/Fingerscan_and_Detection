@@ -341,6 +341,26 @@ ZAHL_STRAHLEN_IM_KEGEL = 8
 ZAHL_STRAHL_KEGEL_GRAD = 35.0
 ZAHL_STRAHL_START_MM = 0.1
 
+# Strecken: im gespeicherten Scan ein duenner roter Schlauch entlang des
+# Pfads. Um den Radius angehoben liegt er auf der Haut auf, statt zur Haelfte
+# darin zu stecken. Die Nummer steht neben der Linie.
+STRECKE_SCHLAUCH_RADIUS = 0.4      # mm
+STRECKE_SCHLAUCH_VERSATZ = 0.4     # mm
+STRECKE_ZIFFER_HOEHE = 3.0         # mm
+# Im Viewer beim Messen: offene Strecke orange, abgeschlossen rot wie die Flaechen
+STRECKE_FARBE_OFFEN = "#F28C28"
+STRECKE_FARBE_FERTIG = "red"
+STRECKE_PUNKT_RADIUS = 0.6         # mm, Kugel je gesetztem Punkt
+
+# Der Pfad zwischen zwei Punkten wird wie ein Faden ueber die Haut gespannt
+# (siehe messungen.spanne_pfad), grob nach fein mit diesen Punktabstaenden,
+# je so viele Schritte. Gelegt wird nur auf die Dreiecke um den Dijkstra-Pfad,
+# so viele Ringe ueber die Kanten des Netzes (etwa 2 mm bei einem Scan).
+# Die groben Stufen ziehen lange Abschnitte straff, die feinen glaetten
+STRECKE_SPANNEN_ABSTAENDE = (4.0, 2.0, 1.0, 0.5, 0.25)   # mm
+STRECKE_SPANNEN_SCHRITTE = 150
+STRECKE_SPANNEN_RINGE = 4
+
 # Fuer die Pruefung, ob die starre Ziffer in einer Hautfalte versinkt
 ZIFFER_UMKREIS_FAKTOR = 0.8        # halbe Diagonale, bezogen auf die Hoehe
 ZIFFER_LUFT = 0.1                  # mm Sicherheitsabstand

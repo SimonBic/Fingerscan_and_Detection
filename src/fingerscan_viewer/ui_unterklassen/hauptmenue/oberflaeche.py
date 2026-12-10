@@ -178,6 +178,17 @@ class UI_Aufbau_Mixin:
         self.knopf_layout.addWidget(self.vermessen_malen_container)
         self.vermessen_malen_container.setVisible(False)
 
+        # --- Strecken vermessen (mehrere Strecken mit beliebig vielen Punkten) ---
+        # Punkte setzt der Rechtsklick, abgeschlossen wird hier
+        self.strecken_container = QWidget()
+        strecken_layout = self._seiten_layout(self.strecken_container)
+        self._knopf("Strecke abschließen", self.strecke_abschliessen_klick, strecken_layout)
+        self._knopf("Letzten Punkt\nzurücknehmen", self.strecke_punkt_zuruecknehmen, strecken_layout)
+        self._knopf("Letzte Strecke\nzurücknehmen", self.letzte_strecke_zuruecknehmen, strecken_layout)
+        self._knopf("Messung(en)\nspeichern", self.strecken_speichern_klick, strecken_layout)
+        self.knopf_layout.addWidget(self.strecken_container)
+        self.strecken_container.setVisible(False)
+
         # --- Farbe-Wahl (Untersuchungs-Farbe beim manuellen Speichern) ---
         self.farbe_wahl_container = QWidget()
         farbe_wahl_layout = self._seiten_layout(self.farbe_wahl_container)
@@ -193,7 +204,7 @@ class UI_Aufbau_Mixin:
         self.vermessung_wahl_container = QWidget()
         vermessung_wahl_layout = self._seiten_layout(self.vermessung_wahl_container)
         self._knopf("Flächen vermessen", self.bereich_vermessen_start, vermessung_wahl_layout)
-        self._knopf("Eingezeichnete \nStrecke vermessen", self.strecke_messen_klick, vermessung_wahl_layout)
+        self._knopf("Strecken vermessen", self.strecken_vermessen_start, vermessung_wahl_layout)
         self._knopf("Volumen \nvermessen", self.volumen_messen_klick, vermessung_wahl_layout)
         self.knopf_layout.addWidget(self.vermessung_wahl_container)
         self.vermessung_wahl_container.setVisible(False)
