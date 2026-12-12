@@ -1978,7 +1978,13 @@ class HauptFenster(UI_Aufbau_Mixin, QMainWindow):
         if alles:
             volumen = regler["gesamt_volumen"]
         else:
-            volumen = volumen_ueber_ebene(hand, punkt, regler["normale"])
+            try:
+                volumen = volumen_ueber_ebene(hand, punkt, regler["normale"])
+            except ValueError as e:
+                # Z.B. ein Loch im Scan ueber der Ebene: lieber sagen als falsch rechnen
+                self.hinweis_label.setText(f"Fehler: {e}")
+                print(f"Volume above the plane could not be measured: {e}")
+                return
         self._letzte_volumen = {
             "art": regler["art"],
             "volumen_mm3": float(volumen),
@@ -2026,7 +2032,12 @@ class HauptFenster(UI_Aufbau_Mixin, QMainWindow):
             return
         
         hand = self.aktuelles_hand_mesh
-        volumen = volumen_gesamtes_mesh(hand)
+        try:
+            volumen = volumen_gesamtes_mesh(hand)
+        except ValueError as e:
+            self.hinweis_label.setText(f"Fehler: {e}")
+            print(f"The volume of the whole mesh could not be measured: {e}")
+            return
         # Die Ebene startet am offenen Rand, wo der Finger abgetrennt wurde.
         # Ist er geschlossen, am tiefsten Punkt.
         rand = offener_rand_ebene(hand)
