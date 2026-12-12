@@ -370,7 +370,7 @@ def speichere_vermessung(aktuelle_teile: list, hand_mesh: p_v.PolyData,
     # 2) Die Hand ohne die Flaechen - mit ihrer echten Textur bzw. Vertex-Farben
     geometrien.update(_hand_geometrien(rest_teile))
 
-    _szene_speichern(geometrien, ziel_ordner, save_path, scan_ordner)
+    _szene_speichern(geometrien, ziel_ordner, save_path, scan_ordner, "flaechen")
     print(f"Vermessung ({len(messungen)} Flaechen) gespeichert unter: {save_path}")
     return save_path
 
@@ -403,12 +403,16 @@ def _hand_geometrien(teile: list) -> dict:
     return geometrien
 
 
-def _szene_speichern(geometrien: dict, ziel_ordner: Path, save_path: Path, scan_ordner: Path) -> None:
+def _szene_speichern(geometrien: dict, ziel_ordner: Path, save_path: Path, scan_ordner: Path,
+                     messart: str) -> None:
+    # messart ("flaechen" / "strecken") steht in der scan.json, danach
+    # waehlt die Zeitleiste das Piktogramm
     # Erst jetzt anlegen, vorher kann beim Bauen noch etwas schiefgehen
     ziel_ordner.mkdir(parents=True)
     try:
         trimesh.Scene(geometrien).export(str(save_path))
-        scan_info_schreiben(ziel_ordner, "vermessen", scan_ordner, name_vorschlag(ziel_ordner, "vermessen"))
+        scan_info_schreiben(ziel_ordner, "vermessen", scan_ordner, name_vorschlag(ziel_ordner, "vermessen"),
+                            messart=messart)
     except Exception:
         # Ein halber Ordner wuerde als kaputter Scan in der Zeitleiste stehen
         shutil.rmtree(ziel_ordner, ignore_errors=True)
@@ -536,7 +540,7 @@ def speichere_strecken(aktuelle_teile: list, hand_mesh: p_v.PolyData,
         geometrien[f"strecke_zahl_{nummer}"] = ziffer
 
     geometrien.update(_hand_geometrien(aktuelle_teile))
-    _szene_speichern(geometrien, ziel_ordner, save_path, scan_ordner)
+    _szene_speichern(geometrien, ziel_ordner, save_path, scan_ordner, "strecken")
     print(f"Vermessung ({len(strecken)} Strecken) gespeichert unter: {save_path}")
     return save_path
 

@@ -234,7 +234,8 @@ class Zeitleiste(QScrollArea):
             tooltip.append("Rechtsklick: Name / Digitus ändern oder löschen")
 
         signal = self.vermessung if scan.typ == "vermessen" else self.laden
-        knopf = self._pikto(k.ICON_ZU_TYP.get(scan.typ, "hand.svg"), erste_zeile, scan.name,
+        icon = k.ICON_ZU_MESSART.get(scan.messart) or k.ICON_ZU_TYP.get(scan.typ, "hand.svg")
+        knopf = self._pikto(icon, erste_zeile, scan.name,
                             "\n".join(tooltip), lambda _=False, s=signal, pf=scan.pfad: s.emit(pf))
 
         eintraege = []

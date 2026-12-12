@@ -233,6 +233,9 @@ ICON_ZU_TYP = {
     "markiert": "stift.svg",
     "vermessen": "vermessen.svg",
 }
+# Vermessene Scans: Strecken bekommen das Massband, Flaechen das Viereck mit
+# Anfassern. Ohne bekannte Messart bleibt das Lineal von oben.
+ICON_ZU_MESSART = {"strecken": "Strecke.svg", "flaechen": "flache.svg"}
 
 # Name, Herkunft und Digitus eines bearbeiteten Scans. Liegt in dessen Ordner,
 # alte Scans ohne die Datei werden ueber ihren Ordnernamen eingeordnet.

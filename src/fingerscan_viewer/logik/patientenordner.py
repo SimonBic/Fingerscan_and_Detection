@@ -112,6 +112,8 @@ class Scan:
     herkunft: object = None
     digitus: int | None = None
     erstellt: str = ""
+    #Nur bei vermessenen Scans: "strecken" oder "flaechen", sonst leer
+    messart: str = ""
     eltern: object = field(default=None, repr=False)
     kinder: list = field(default_factory=list, repr=False)
 
@@ -144,7 +146,7 @@ def scan_info(ordner) -> dict:
     return info if isinstance(info, dict) else {}
 
 
-def scan_info_schreiben(ordner, typ, herkunft, name, digitus=None, erstellt=None):
+def scan_info_schreiben(ordner, typ, herkunft, name, digitus=None, erstellt=None, messart=None):
     #herkunft wird relativ zum Patienten gespeichert, dann passt es auch
     #noch, wenn der ganze Root-Ordner woanders hin wandert
     ordner = Path(ordner)
@@ -157,9 +159,35 @@ def scan_info_schreiben(ordner, typ, herkunft, name, digitus=None, erstellt=None
             info["herkunft"] = Path(herkunft).name
     if digitus is not None:
         info["digitus"] = int(digitus)
+    if messart:
+        info["messart"] = messart
     info["erstellt"] = erstellt or time.strftime("%Y-%m-%d %H:%M:%S")
     (ordner / k.SCAN_DATEI).write_text(json.dumps(info, ensure_ascii=False, indent=2), encoding="utf-8")
     print(f"Scan data {info} written in {ordner.name}")
+
+
+def messart_von(ordner, info=None) -> str:
+    #Strecken oder Flaechen bei einem vermessenen Scan, fuer das Piktogramm.
+    #Steht seit dem Strecken-Vermessen in der scan.json. Aeltere Scans ohne
+    #den Eintrag: das erste Objekt in der OBJ verraet es, dafuer reicht der
+    #Anfang der Datei (trimesh schreibt "o strecke_1" bzw. "o vermessung_1"
+    #gleich nach mtllib).
+    info = scan_info(ordner) if info is None else info
+    if info.get("messart") in ("strecken", "flaechen"):
+        return info["messart"]
+    obj = obj_datei(ordner)
+    if obj is None:
+        return ""
+    try:
+        with open(obj, "r", encoding="utf-8", errors="replace") as datei:
+            anfang = datei.read(4096)
+    except OSError:
+        return ""
+    if "\no strecke_" in anfang:
+        return "strecken"
+    if "\no vermessung_" in anfang:
+        return "flaechen"
+    return ""
 
 
 def scan_info_aendern(ordner, name, digitus=None):
@@ -178,7 +206,8 @@ def scan_info_aendern(ordner, name, digitus=None):
         herkunft = next((patient / typ_ordner / herkunft_name for typ_ordner in k.TYP_ORDNER
                          if (patient / typ_ordner / herkunft_name).is_dir()), None)
     scan_info_schreiben(ordner, typ, herkunft, name,
-                        digitus if typ == "isoliert" else None, info.get("erstellt"))
+                        digitus if typ == "isoliert" else None, info.get("erstellt"),
+                        (messart_von(ordner, info) or None) if typ == "vermessen" else None)
 
 
 def freier_scan_ordner(quelle, typ) -> Path:
@@ -247,14 +276,16 @@ def untersuchungen_sammeln(patient_ordner) -> dict:
             if info.get("herkunft"):
                 herkunft = patient_ordner / info["herkunft"]
             digitus = info.get("digitus")
+            scan_typ_hier = info.get("typ") if info.get("typ") in k.SCAN_TYPEN else typ
             alle.append(Scan(
                 pfad=ordner,
-                typ=info.get("typ") if info.get("typ") in k.SCAN_TYPEN else typ,
+                typ=scan_typ_hier,
                 name=str(info.get("name", "")),
                 untersuchung=untersuchung,
                 herkunft=herkunft,
                 digitus=digitus if digitus in k.DIGITUS_NAMEN else None,
-                erstellt=str(info.get("erstellt", ""))))
+                erstellt=str(info.get("erstellt", "")),
+                messart=messart_von(ordner, info) if scan_typ_hier == "vermessen" else ""))
 
     _verknuepfen(alle)
     untersuchungen = defaultdict(list)
