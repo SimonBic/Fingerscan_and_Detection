@@ -45,6 +45,22 @@ def hole_textur_bild(material) -> Image.Image:
     return Image.new("RGB", (8, 8), _ersatz_farbe(material))
 
 
+def _deckkraft_aus_material(material):
+    #Durchsichtige Teile (Volumen und Schnittebene eines vermessenen Scans)
+    #haben ein kleines einfarbiges Materialbild mit Alphakanal, so schreibt
+    #es vermessung_speichern._flaches_material. Den MTL-Eintrag "d" kennt
+    #trimesh nicht. Nur kleine Bilder (unsere eigenen), die Texturen echter
+    #Scans werden nie durchsichtig, auch wenn sie einen Alphakanal haben.
+    bild = getattr(material, "image", None)
+    if bild is None or max(bild.size) > k.DECKKRAFT_BILD_MAX:
+        return None
+    if bild.mode not in ("RGBA", "LA") and not (bild.mode == "P" and "transparency" in bild.info):
+        return None
+    alpha = np.asarray(bild.convert("RGBA"))[..., 3]
+    deckkraft = float(alpha.mean()) / 255.0
+    return deckkraft if deckkraft < 0.99 else None
+
+
 def _textur_aus_material(material, scan_ordner) -> AnzeigeTextur:
     # Wie frueher p_v.Texture(np.array(hole_textur_bild(material))), nur
     # darf die Textur fuer die Anzeige kleiner sein. trimesh merkt sich die
@@ -173,6 +189,12 @@ def _aus_obj_lesen(obj) -> list:
             except Exception as e:
                 print("Fehler beim Laden der Textur:", repr(e))
                 continue
+            deckkraft = _deckkraft_aus_material(material)
+            if deckkraft is not None:
+                # Nicht aktiv setzen, sonst wuerde das Teil danach eingefaerbt
+                # statt mit seiner Textur gezeigt. Der Zwischenspeicher nimmt
+                # Zellen-Arrays mit, die Deckkraft bleibt also auch dort.
+                pv_mesh.cell_data.set_array(np.full(pv_mesh.n_cells, deckkraft, dtype=np.float32), "deckkraft")
         else:
             print("Teilmesh ohne Vertex-Farben und ohne UV/Textur gefunden, wird uebersprungen.")
             continue
@@ -251,7 +273,11 @@ def rendere_teile(plotter, teile: list) -> None:
     for pv_mesh, tex in teile:
         #Eindeutiger Name je Mesh, daran erkennt die Stifterkennung die Fingermeshes
         name = f"{k.SCAN_TEIL_NAME}_{pv_mesh.memory_address}"
-        if tex is not None:
+        if tex is not None and "deckkraft" in pv_mesh.cell_data:
+            # Volumen und Schnittebene eines vermessenen Scans, durchsichtig
+            plotter.add_mesh(pv_mesh, texture=tex, smooth_shading=False, name=name,
+                             opacity=float(pv_mesh.cell_data["deckkraft"][0]))
+        elif tex is not None:
             plotter.add_mesh(pv_mesh, texture=tex, smooth_shading=False, name=name)
         elif "RGB" in pv_mesh.point_data:
             plotter.add_mesh(pv_mesh, scalars="RGB", rgb=True, smooth_shading=True, name=name)

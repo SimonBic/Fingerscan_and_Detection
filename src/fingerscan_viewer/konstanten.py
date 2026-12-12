@@ -235,7 +235,7 @@ ICON_ZU_TYP = {
 }
 # Vermessene Scans: Strecken bekommen das Massband, Flaechen das Viereck mit
 # Anfassern. Ohne bekannte Messart bleibt das Lineal von oben.
-ICON_ZU_MESSART = {"strecken": "Strecke.svg", "flaechen": "flache.svg"}
+ICON_ZU_MESSART = {"strecken": "Strecke.svg", "flaechen": "flache.svg", "volumen": "volumen.svg"}
 
 # Name, Herkunft und Digitus eines bearbeiteten Scans. Liegt in dessen Ordner,
 # alte Scans ohne die Datei werden ueber ihren Ordnernamen eingeordnet.
@@ -347,6 +347,21 @@ ZAHL_STRAHL_START_MM = 0.1
 # Strecken: im gespeicherten Scan ein duenner roter Schlauch entlang des
 # Pfads. Um den Radius angehoben liegt er auf der Haut auf, statt zur Haelfte
 # darin zu stecken. Die Nummer steht neben der Linie.
+# Volumen: was als Volumen zaehlt, durchsichtig rot, die Schnittebene
+# durchsichtig gelb darin. Eigenes Rot, nicht das der Flaechen.
+VOLUMEN_FARBE = (225, 35, 45)
+VOLUMEN_DECKKRAFT = 0.45
+EBENE_FARBE = (255, 215, 0)
+EBENE_DECKKRAFT = 0.35
+# Regler im Untermenue von "Gesamtes Volumen" und "ueber der markierten
+# Flaeche": Ebene und Wert ziehen sofort mit, Rot und Resthand erst so lange
+# nachdem der Regler stillsteht (neu einfaerben dauert bei einem Scan rund
+# 0,15 s). An beiden Enden so viel Luft, damit die Ebene in der Hand bleibt.
+VOLUMEN_REGLER_NACHLAUF_MS = 150
+VOLUMEN_REGLER_LUFT_MM = 0.5
+# Nur so kleine Materialbilder koennen durchsichtig sein (unsere einfarbigen, 64 px)
+DECKKRAFT_BILD_MAX = 64
+
 STRECKE_SCHLAUCH_RADIUS = 0.4      # mm
 STRECKE_SCHLAUCH_VERSATZ = 0.4     # mm
 STRECKE_ZIFFER_HOEHE = 3.0         # mm

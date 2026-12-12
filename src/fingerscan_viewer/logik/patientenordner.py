@@ -167,13 +167,13 @@ def scan_info_schreiben(ordner, typ, herkunft, name, digitus=None, erstellt=None
 
 
 def messart_von(ordner, info=None) -> str:
-    #Strecken oder Flaechen bei einem vermessenen Scan, fuer das Piktogramm.
+    #Strecken, Flaechen oder Volumen bei einem vermessenen Scan, fuer das Piktogramm.
     #Steht seit dem Strecken-Vermessen in der scan.json. Aeltere Scans ohne
     #den Eintrag: das erste Objekt in der OBJ verraet es, dafuer reicht der
     #Anfang der Datei (trimesh schreibt "o strecke_1" bzw. "o vermessung_1"
     #gleich nach mtllib).
     info = scan_info(ordner) if info is None else info
-    if info.get("messart") in ("strecken", "flaechen"):
+    if info.get("messart") in ("strecken", "flaechen", "volumen"):
         return info["messart"]
     obj = obj_datei(ordner)
     if obj is None:
@@ -187,6 +187,8 @@ def messart_von(ordner, info=None) -> str:
         return "strecken"
     if "\no vermessung_" in anfang:
         return "flaechen"
+    if "\no volumen_" in anfang:
+        return "volumen"
     return ""
 
 

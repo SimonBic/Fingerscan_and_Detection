@@ -1,18 +1,7 @@
-import colorsys
 import numpy as np
 from scipy.spatial import cKDTree
 
 import konstanten as k
-
-def erzeuge_farbpalette(anzahl = 81):
-    farben = []
-    for i in range(anzahl):
-        h = i / anzahl
-        s = 0.85 if i % 2 == 0 else 0.55
-        v = 0.9 if i % 3 != 0 else 0.65
-        r, g, b = colorsys.hsv_to_rgb(h, s, v)
-        farben.append('#{:02X}{:02X}{:02X}'.format(int(r*255), int(g*255), int(b*255)))
-    return farben
 
 
 def hex_zu_rgb(hex_code: str) -> np.ndarray:

@@ -1,8 +1,7 @@
-from PySide6.QtWidgets import QWidget, QVBoxLayout, QGridLayout, QLabel, QSlider, QPushButton
+from PySide6.QtWidgets import QWidget, QVBoxLayout, QLabel, QSlider
 from PySide6.QtCore import Qt
 
 import konstanten as k
-from logik.farberkennung import erzeuge_farbpalette
 from ui_unterklassen.hauptmenue.seiten_leiste import SeitenKnopf
 
 
@@ -11,40 +10,29 @@ class FarbAuswahlWidget(QWidget):
         super().__init__(parent)
         self.farbe = standard_farbe
 
-        # Die Pipette geht wie die Felder der Leiste links bis zum Rand,
-        # Vorschau, Regler und Farbfelder halten etwas Abstand
+        # Oben die Pipette, ein Feld wie die Knoepfe der Leiste links bis zum
+        # Rand (die Groesse setzt das HauptFenster). Darunter Vorschau und
+        # Regler mit etwas Abstand. Das Raster mit den Farbvorschlaegen ist
+        # raus, gesichert im Trash-Ordner (farbraster.py).
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
-        oben = QVBoxLayout()
-        oben.setContentsMargins(k.SEITEN_TEXT_RAND, 0, k.SEITEN_TEXT_RAND, 6)
-        layout.addLayout(oben)
+        self.button_pipette = SeitenKnopf("Pipette (Farbe vom Scan)")
+        layout.addWidget(self.button_pipette)
+
+        unten = QVBoxLayout()
+        unten.setContentsMargins(k.SEITEN_TEXT_RAND, 8, k.SEITEN_TEXT_RAND, 6)
+        layout.addLayout(unten)
 
         self.vorschau = QLabel()
         self.vorschau.setFixedHeight(40)
-        oben.addWidget(self.vorschau)
+        unten.addWidget(self.vorschau)
 
         self.slider_r = self._baue_slider("red")
         self.slider_g = self._baue_slider("green")
         self.slider_b = self._baue_slider("blue")
         for slider in (self.slider_r, self.slider_g, self.slider_b):
-            oben.addWidget(slider)
+            unten.addWidget(slider)
             slider.valueChanged.connect(self._slider_geaendert)
-
-        # Ein Feld wie die Knoepfe der Leiste links, die Groesse setzt das HauptFenster
-        self.button_pipette = SeitenKnopf("Pipette (Farbe vom Scan)")
-        layout.addWidget(self.button_pipette)
-
-        farb_grid = QGridLayout()
-        farb_grid.setSpacing(2)
-        farb_grid.setContentsMargins(k.SEITEN_TEXT_RAND, 6, k.SEITEN_TEXT_RAND, 6)
-        for i, farbe in enumerate(erzeuge_farbpalette(50)):
-            swatch = QPushButton()
-            # 14 statt 16, dann passen zehn nebeneinander samt Rand in die Leiste
-            swatch.setFixedSize(14, 14)
-            swatch.setStyleSheet(f"background-color: {farbe}; border: 1px solid #888; border-radius: 2px;")
-            swatch.clicked.connect(lambda checked=False, f=farbe: self.setze_farbe(f))
-            farb_grid.addWidget(swatch, i // 10, i % 10)
-        layout.addLayout(farb_grid)
 
         self.setze_farbe(standard_farbe)
 
@@ -65,8 +53,8 @@ class FarbAuswahlWidget(QWidget):
         self.vorschau.setStyleSheet(f"background-color: {hex_code}; border: 2px solid #4A90D9; border-radius: 6px;")
 
     def setze_farbe(self, hex_code: str) -> None:
-        """Setzt die Farbe von aussen (Raster-Klick, Pipette) - hält
-        Vorschau UND Slider synchron."""
+        """Setzt die Farbe von aussen (Pipette) - hält Vorschau UND Slider
+        synchron."""
         self.farbe = hex_code
         self.vorschau.setStyleSheet(f"background-color: {hex_code}; border: 2px solid #4A90D9; border-radius: 6px;")
 

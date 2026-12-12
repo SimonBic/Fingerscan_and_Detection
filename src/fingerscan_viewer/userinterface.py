@@ -44,7 +44,12 @@ from logik.messungen import (
     flaeche_ab_fingerzwischenfalte,
     flaeche_oberhalb_falte,
     volumen_gesamtes_mesh,
-    geodaetischer_abschnitt)
+    geodaetischer_abschnitt,
+    offener_rand_ebene,
+    volumen_auswahl,
+    volumen_ueber_ebene,
+    regler_bereich,
+    schnitt_ebene_flaeche)
 from ui_unterklassen.hauptmenue.farbauswahl_widget import FarbAuswahlWidget
 from logik.isolate_finger import isolate_finger, berechne_schnitt
 from logik.scan_laden_speichern import (
@@ -66,7 +71,10 @@ from logik.vermessung_speichern import (
     baue_zahl_fuer_strecke,
     baue_schlauch,
     speichere_strecken,
-    schreibe_strecken_liste)
+    schreibe_strecken_liste,
+    volumen_darstellung,
+    speichere_volumen,
+    schreibe_volumen_liste)
 from logik.heatmap3D import (
     bereiche_in_markierung,
     speichere_genesungsverlauf,
@@ -158,6 +166,15 @@ class HauptFenster(UI_Aufbau_Mixin, QMainWindow):
         # gerade offene (siehe _neue_offene_strecke)
         self.strecken = []
         self._offene_strecke = None
+        # Volumen: die zuletzt gemessene, die "Volumen speichern" speichert,
+        # und der Stand des Reglers im Untermenue (gesamt / Markierung)
+        self._letzte_volumen = None
+        self._volumen_regler = None
+        # Rot und Resthand erst neu, wenn der Regler kurz stillsteht
+        self._volumen_nachlauf = QTimer(self)
+        self._volumen_nachlauf.setSingleShot(True)
+        self._volumen_nachlauf.setInterval(k.VOLUMEN_REGLER_NACHLAUF_MS)
+        self._volumen_nachlauf.timeout.connect(self._volumen_nachlauf_fertig)
         self.ebenen_kontext = None
         self.isolieren_phase = None
         self.genesungsverlauf_warteschlange = []
@@ -446,6 +463,10 @@ class HauptFenster(UI_Aufbau_Mixin, QMainWindow):
         self.vermessungen.clear()
         self.strecken = []
         self._offene_strecke = None
+        self._letzte_volumen = None
+        self._volumen_regler = None
+        self._volumen_nachlauf.stop()
+        self.volumen_ergebnis_container.setVisible(False)
         for button in (self.overlay_buttons):
             button.setVisible(False)
         # Direkt nach dem Oeffnen eines Patienten ist noch kein Scan geladen
@@ -1874,8 +1895,125 @@ class HauptFenster(UI_Aufbau_Mixin, QMainWindow):
 
     def volumen_messen_klick(self):
         print("Volume menu opened")
+        self._letzte_volumen = None
+        self._volumen_regler = None
+        self._volumen_nachlauf.stop()
+        self.volumen_ergebnis_container.setVisible(False)
         self.volumen_container.setVisible(True)
         self.vermessung_wahl_container.setVisible(False)
+
+    # Jede Volumen-Messung rechnet wie immer und merkt sich danach, was zu
+    # sehen ist: das Volumen durchsichtig rot, die Schnittebene durchsichtig
+    # gelb. Genau das speichert "Volumen speichern" als eigenen Scan.
+
+    def _volumen_merken_und_zeigen(self, art, volumen, ebene_punkt=None, ebene_normale=None,
+                                   farbe=None, punkte_anzahl=None, alles_rot=False):
+        # alles_rot: die Ebene nur zeigen, gezaehlt wird alles (gesamtes Volumen)
+        hand = self.aktuelles_hand_mesh
+        self._letzte_volumen = {
+            "art": art,
+            "volumen_mm3": float(volumen),
+            "ebene_punkt": None if ebene_punkt is None else np.asarray(ebene_punkt, dtype=float),
+            "ebene_normale": None if ebene_normale is None else np.asarray(ebene_normale, dtype=float),
+            "auswahl": volumen_auswahl(hand, None if alles_rot else ebene_punkt, ebene_normale),
+            "auswahl_punkte": hand.points,
+            "farbe": farbe,
+            "punkte_anzahl": punkte_anzahl,
+        }
+        self._volumen_zeigen(self._letzte_volumen)
+
+    def _volumen_zeigen(self, messung):
+        # Erst das Grundbild neu, sonst lagen mehrere Messungen uebereinander
+        self.plotter.clear()
+        rest_teile, rot, ebene = volumen_darstellung(self.aktuelle_teile, self.aktuelles_hand_mesh, messung)
+        rendere_teile(self.plotter, rest_teile)
+        if rot is not None:
+            self.plotter.add_mesh(rot, color=k.VOLUMEN_FARBE, opacity=k.VOLUMEN_DECKKRAFT,
+                                  name="volumen_rot", reset_camera=False)
+        if ebene is not None:
+            self.plotter.add_mesh(ebene, color=k.EBENE_FARBE, opacity=k.EBENE_DECKKRAFT,
+                                  name="schnitt_ebene", reset_camera=False)
+        self.plotter.render()
+
+    def _volumen_ergebnis_zeigen(self, mit_regler):
+        # Das Untermenue nach jeder Volumen-Messung: Regler (nur bei gesamt und
+        # Markierung) und "Volumen speichern", ganz unten wie immer "Zurueck"
+        self.volumen_container.setVisible(False)
+        self.volumen_regler.setVisible(mit_regler)
+        self.volumen_ergebnis_container.setVisible(True)
+
+    def _volumen_regler_starten(self, art, basis_punkt, normale, ganz_bei_null,
+                                farbe=None, punkte_anzahl=None, gesamt_volumen=None):
+        #Der Regler schiebt die Ebene von basis_punkt aus entlang der Normalen.
+        #ganz_bei_null: bei 0 zaehlt das ganze Volumen (gesamt, bis zum offenen
+        #Ende), darueber nur, was ueber der Ebene liegt.
+        hand = self.aktuelles_hand_mesh
+        normale = np.asarray(normale, dtype=float) / np.linalg.norm(normale)
+        unten, oben = regler_bereich(hand, basis_punkt, normale)
+        if ganz_bei_null:
+            unten = 0.0
+        self._volumen_regler = {
+            "art": art, "basis": np.asarray(basis_punkt, dtype=float), "normale": normale,
+            "ganz_bei_null": ganz_bei_null, "gesamt_volumen": gesamt_volumen,
+            "farbe": farbe, "punkte_anzahl": punkte_anzahl,
+            "beschriftung": "Ebene über dem offenen Ende" if ganz_bei_null else "Ebene gegenüber der Markierung",
+        }
+        self.slider_volumen_ebene.blockSignals(True)
+        self.slider_volumen_ebene.setRange(int(np.floor(unten * 10)), int(np.ceil(oben * 10)))
+        self.slider_volumen_ebene.setValue(0)
+        self.slider_volumen_ebene.blockSignals(False)
+        self._volumen_ergebnis_zeigen(mit_regler=True)
+        self._volumen_bei_versatz(0.0, sofort=True)
+
+    def _volumen_bei_versatz(self, versatz, sofort=False):
+        #Vom Regler: Volumen, Hinweis und gelbe Ebene gleich neu, Rot und
+        #Resthand erst, wenn der Regler kurz stillsteht (neu einfaerben dauert
+        #bei einem Scan rund 0,15 s, das soll das Ziehen nicht bremsen)
+        regler = getattr(self, "_volumen_regler", None)
+        if regler is None or self.aktuelles_hand_mesh is None:
+            return
+        hand = self.aktuelles_hand_mesh
+        punkt = regler["basis"] + regler["normale"] * versatz
+        alles = regler["ganz_bei_null"] and versatz <= 0
+        if alles:
+            volumen = regler["gesamt_volumen"]
+        else:
+            volumen = volumen_ueber_ebene(hand, punkt, regler["normale"])
+        self._letzte_volumen = {
+            "art": regler["art"],
+            "volumen_mm3": float(volumen),
+            "ebene_punkt": punkt,
+            "ebene_normale": regler["normale"],
+            "auswahl": volumen_auswahl(hand, None if alles else punkt, regler["normale"]),
+            "auswahl_punkte": hand.points,
+            "farbe": regler["farbe"],
+            "punkte_anzahl": regler["punkte_anzahl"],
+            "versatz_mm": float(versatz),
+            "versatz_text": regler["beschriftung"],
+        }
+        vorzeichen = "+" if not regler["ganz_bei_null"] and versatz > 0 else ""
+        # Geschuetztes Leerzeichen, die Leiste bricht sonst zwischen Zahl und Einheit um
+        self.label_volumen_ebene.setText(f"{regler['beschriftung']}: {vorzeichen}{versatz:.1f}\u00a0mm")
+        if regler["ganz_bei_null"]:
+            text = (f"Volumen des gesamten Mesh: {volumen:.1f} mm³" if alles else
+                    f"Volumen über der Ebene ({versatz:.1f} mm über dem offenen Ende): {volumen:.1f} mm³")
+        else:
+            text = (f"Volumen ab Markierung: {volumen:.1f} mm³ (Schnitthöhe Z={punkt[2]:.1f}, "
+                    f"{regler['punkte_anzahl']} markierte Punkte gefunden)")
+        self.hinweis_label.setText(text)
+
+        if sofort:
+            self._volumen_nachlauf.stop()
+            self._volumen_zeigen(self._letzte_volumen)
+            return
+        # Die gelbe Ebene sofort an die neue Stelle, der Name ersetzt die alte
+        self.plotter.add_mesh(schnitt_ebene_flaeche(hand, punkt, regler["normale"]), color=k.EBENE_FARBE,
+                              opacity=k.EBENE_DECKKRAFT, name="schnitt_ebene", reset_camera=False)
+        self._volumen_nachlauf.start()
+
+    def _volumen_nachlauf_fertig(self):
+        if getattr(self, "_letzte_volumen", None) is not None:
+            self._volumen_zeigen(self._letzte_volumen)
 
     def volumen_ganzes_mesh_messen_klick(self):
         if self.aktueller_ordner is None:
@@ -1887,58 +2025,60 @@ class HauptFenster(UI_Aufbau_Mixin, QMainWindow):
             print("Measuring the volume only works on an isolated finger, isolate it first")
             return
         
-        volumen = volumen_gesamtes_mesh(self.aktuelles_hand_mesh)
-        self.hinweis_label.setText(f"Volumen des gesamten Mesh: {volumen:.1f} mm³")
-        print(f"Volume of the whole mesh: {volumen:.1f} mm³")
+        hand = self.aktuelles_hand_mesh
+        volumen = volumen_gesamtes_mesh(hand)
+        # Die Ebene startet am offenen Rand, wo der Finger abgetrennt wurde.
+        # Ist er geschlossen, am tiefsten Punkt.
+        rand = offener_rand_ebene(hand)
+        if rand is None:
+            punkte = np.asarray(hand.points)
+            rand = (punkte[np.argmin(punkte[:, 2])], np.array([0.0, 0.0, 1.0]))
+        print(f"Volume of the whole mesh: {volumen:.1f} mm³, the slider moves the plane up from the open end")
+        self._volumen_regler_starten("Gesamtes Volumen", rand[0], rand[1], ganz_bei_null=True,
+                                     gesamt_volumen=volumen)
 
     def volumen_alles_ueber_markierung(self):
         if self.aktueller_ordner is None:
             self.hinweis_label.setText("Erst einen Scan laden!")
             print("Measuring the volume needs a loaded scan")
             return
-        print(f"Looking for the color {self.markierung_farbwahl.farbe} to cut the finger at")
+        farbe = self.markierung_farbwahl.farbe
+        print(f"Looking for the color {farbe} to cut the finger at")
         try:
             volumen, schnitt_hoehe, anzahl_markiert = volumen_ab_markierung(
-                self.aktuelles_hand_mesh, self.aktuelle_teile, hex_code=self.markierung_farbwahl.farbe)
+                self.aktuelles_hand_mesh, self.aktuelle_teile, hex_code=farbe)
         except ValueError as e:
             self.hinweis_label.setText(f"Fehler: {e}")
             print(f"Volume above the marking could not be measured: {e}")
             return
 
-        bounds = self.aktuelles_hand_mesh.bounds
-        mitte_x = (bounds[0] + bounds[1]) / 2
-        mitte_y = (bounds[2] + bounds[3]) / 2
-        breite = (bounds[1] - bounds[0]) * 1.5
-        tiefe = (bounds[3] - bounds[2]) * 1.5
-        ebene = p_v.Plane(center=(mitte_x, mitte_y, schnitt_hoehe), direction=(0, 0, 1), i_size=breite, j_size=tiefe)
-        self.plotter.add_mesh(ebene, color="yellow", opacity=0.35, name="schnitt_ebene")
-
-        self.hinweis_label.setText(
-            f"Volumen ab Markierung: {volumen:.1f} mm³ "
-            f"(Schnitthöhe Z={schnitt_hoehe:.1f}, {anzahl_markiert} markierte Punkte gefunden)")
         print(f"Volume above the marking: {volumen:.1f} mm³, cut at Z={schnitt_hoehe:.1f} mm, "
-              f"{anzahl_markiert} marked points found")
+              f"{anzahl_markiert} marked points found, the slider moves the plane")
+        # Bei 0 ist das genau der Wert von volumen_ab_markierung (gleicher Schnitt)
+        self._volumen_regler_starten("Volumen über der markierten Fläche", (0.0, 0.0, schnitt_hoehe),
+                                     (0.0, 0.0, 1.0), ganz_bei_null=False, farbe=farbe,
+                                     punkte_anzahl=anzahl_markiert)
 
     def volumen_ueber_ring(self):
         if self.aktueller_ordner is None:
             self.hinweis_label.setText("Erst einen Scan laden!")
             print("Measuring the volume needs a loaded scan")
             return
-        print(f"Looking for the color {self.markierung_farbwahl.farbe} of the rubber ring")
+        farbe = self.markierung_farbwahl.farbe
+        print(f"Looking for the color {farbe} of the rubber ring")
         try:
             volumen, schwerpunkt, normale, anzahl_markiert = volumen_ab_ring(
-                self.aktuelles_hand_mesh, self.aktuelle_teile, hex_code=self.markierung_farbwahl.farbe
+                self.aktuelles_hand_mesh, self.aktuelle_teile, hex_code=farbe
             )
         except ValueError as e:
             self.hinweis_label.setText(f"Fehler: {e}")
             print(f"Volume above the ring could not be measured: {e}")
             return
 
-        bounds = self.aktuelles_hand_mesh.bounds
-        diagonale = np.linalg.norm([bounds[1]-bounds[0], bounds[3]-bounds[2], bounds[5]-bounds[4]])
-        ebene = p_v.Plane(center=schwerpunkt, direction=normale, i_size=diagonale, j_size=diagonale)
-        self.plotter.add_mesh(ebene, color="yellow", opacity=0.35, name="schnitt_ebene")
-
+        self._volumen_regler = None
+        self._volumen_merken_und_zeigen("Volumen ab Gummiring", volumen, schwerpunkt, normale,
+                                        farbe, anzahl_markiert)
+        self._volumen_ergebnis_zeigen(mit_regler=False)
         self.hinweis_label.setText(
             f"Volumen ab Ring: {volumen:.1f} mm³ ({anzahl_markiert} markierte Punkte gefunden)"
         )
@@ -1961,18 +2101,49 @@ class HauptFenster(UI_Aufbau_Mixin, QMainWindow):
             print(f"Volume above the web between the fingers could not be measured: {e}")
             return
 
-        bounds = self.aktuelles_hand_mesh.bounds
-        mitte_x = (bounds[0] + bounds[1]) / 2
-        mitte_y = (bounds[2] + bounds[3]) / 2
-        breite = (bounds[1] - bounds[0]) * 1.5
-        tiefe = (bounds[3] - bounds[2]) * 1.5
-        ebene = p_v.Plane(center=(mitte_x, mitte_y, 0), direction=(0, 0, 1), i_size=breite, j_size=tiefe)
-        self.plotter.add_mesh(ebene, color="yellow", opacity=0.35, name="schnitt_ebene")
-
+        # Die Falte liegt beim ausgerichteten Finger bei Z = 0
+        self._volumen_regler = None
+        self._volumen_merken_und_zeigen("Volumen ab der Zwischenfingerfalte", volumen,
+                                        (0.0, 0.0, 0.0), (0.0, 0.0, 1.0))
+        self._volumen_ergebnis_zeigen(mit_regler=False)
         self.hinweis_label.setText(
             f"Volumen ab der Höhe der Fingerzwischenfalte: {volumen:.1f} mm³")
         print(f"Volume above the web between the fingers: {volumen:.1f} mm³")
-        
+
+    def volumen_speichern_klick(self):
+        messung = getattr(self, "_letzte_volumen", None)
+        if messung is None:
+            self.hinweis_label.setText("Erst ein Volumen messen, dann speichern.")
+            print("No volume measured yet, nothing to save")
+            return
+        scan_ordner = Path(self.aktueller_ordner)
+        print(f"Saving the volume measurement '{messung['art']}' for {scan_ordner.name}")
+        try:
+            obj_pfad = speichere_volumen(self.aktuelle_teile, self.aktuelles_hand_mesh, messung, scan_ordner)
+        except Exception as e:
+            self.hinweis_label.setText(f"Fehler: {e}")
+            print(f"Saving the measured scan failed: {e}")
+            return
+        print(f"Measured scan saved in {obj_pfad.parent}")
+
+        # Wie bei Flaechen und Strecken: die Liste liegt neben dem Scan-Ordner
+        ziel_ordner = obj_pfad.parent
+        liste_pfad = schreibe_volumen_liste(messung, ziel_ordner.parent, ziel_ordner.name)
+        volumen = messung["volumen_mm3"]
+
+        self.volumen_ergebnis_container.setVisible(False)
+        self.lade_main_menu()
+        if liste_pfad is None:
+            print("Result list skipped, openpyxl is not installed")
+            self.hinweis_label.setText(
+                f"Volumen {volumen:.1f} mm³ gespeichert\n"
+                "Excel-Liste übersprungen - openpyxl ist nicht installiert.")
+        else:
+            print(f"Result list written to {liste_pfad}")
+            self.hinweis_label.setText(
+                f"Volumen {volumen:.1f} mm³ gespeichert\nScan: {ziel_ordner}\nListe: {liste_pfad}")
+        self._scan_benennen(ziel_ordner)
+
     # ---------- Pipette & Overlay Buttons ----------
 
     def pipette_aktivieren(self, ziel_widget: FarbAuswahlWidget):
@@ -2027,6 +2198,15 @@ class HauptFenster(UI_Aufbau_Mixin, QMainWindow):
         # nur ihr neues Ziel.
         if obj is self.knopf_spalte:
             if event.type() == QEvent.LayoutRequest:
+                self._seitenleiste_breite_anwenden()
+            return super().eventFilter(obj, event)
+
+        # Neue Hoehe der Leiste links, z.B. weil die Leiste unten auf- oder
+        # zufaehrt: braucht es die Scrollleiste noch? Sonst bliebe die Leiste
+        # um deren Breite zu breit. Nur bei neuer Hoehe, die Breite setzt
+        # _seitenleiste_breite_anwenden ja selbst.
+        if obj is getattr(self, "knopf_bereich", None):
+            if event.type() == QEvent.Resize and event.size().height() != event.oldSize().height():
                 self._seitenleiste_breite_anwenden()
             return super().eventFilter(obj, event)
 

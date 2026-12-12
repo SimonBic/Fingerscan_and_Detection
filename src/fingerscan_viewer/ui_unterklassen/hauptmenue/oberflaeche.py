@@ -227,6 +227,33 @@ class UI_Aufbau_Mixin:
         self.knopf_layout.addWidget(self.volumen_container)
         self.volumen_container.setVisible(False)
 
+        # --- Volumen-Ergebnis: das Untermenue nach jeder Volumen-Messung ---
+        # Bei "Gesamtes Volumen" und "ueber der markierten Flaeche" mit einem
+        # Regler, der die Schnittebene live verschiebt, sonst nur Speichern.
+        self.volumen_ergebnis_container = QWidget()
+        ergebnis_layout = self._seiten_layout(self.volumen_ergebnis_container)
+        self.volumen_regler = QWidget()
+        volumen_regler_layout = QVBoxLayout(self.volumen_regler)
+        volumen_regler_layout.setContentsMargins(k.SEITEN_TEXT_RAND, 6, k.SEITEN_TEXT_RAND, k.SEITEN_TEXT_RAND)
+        # Kleine Schrift mit Umbruch wie bei den Reglern beim Isolieren
+        self.label_volumen_ebene = QLabel("")
+        self.label_volumen_ebene.setObjectName("seiten_text")
+        self.label_volumen_ebene.setWordWrap(True)
+        volumen_regler_layout.addWidget(self.label_volumen_ebene)
+        # In Zehntel mm, Bild auf/ab springt um 1 mm
+        self.slider_volumen_ebene = QSlider(Qt.Horizontal)
+        self.slider_volumen_ebene.setSingleStep(1)
+        self.slider_volumen_ebene.setPageStep(10)
+        self.slider_volumen_ebene.setToolTip(
+            "Verschiebt die gelbe Schnittebene. Gezählt wird alles, was darüber liegt.")
+        self.slider_volumen_ebene.valueChanged.connect(lambda wert: self._volumen_bei_versatz(wert / 10.0))
+        volumen_regler_layout.addWidget(self.slider_volumen_ebene)
+        ergebnis_layout.addWidget(self.volumen_regler)
+        # Speichert den aktuellen Stand als eigenen Scan
+        self._knopf("Volumen\nspeichern", self.volumen_speichern_klick, ergebnis_layout)
+        self.knopf_layout.addWidget(self.volumen_ergebnis_container)
+        self.volumen_ergebnis_container.setVisible(False)
+
         self.knopf_layout.addStretch(1)
 
         # --- Navigation ---
@@ -264,6 +291,9 @@ class UI_Aufbau_Mixin:
         # Wird links ein anderer Container sichtbar oder aendert sich eine
         # Knopfgroesse, die Breite der Spalte neu rechnen
         self.knopf_spalte.installEventFilter(self)
+        # Wird die Leiste niedriger oder hoeher (Leiste unten faehrt auf oder
+        # zu), kann die Scrollleiste kommen oder gehen und damit die Breite
+        self.knopf_bereich.installEventFilter(self)
         # Hauptmenue weg heisst Untermenue, dann faehrt die Leiste auf, und
         # zurueck im Hauptmenue wieder zu, wenn sie vorher schmal war
         self.haupt_buttons_container.installEventFilter(self)
@@ -533,8 +563,7 @@ class UI_Aufbau_Mixin:
 
     def _farbwahl_merken(self, farbwahl):
         # Die Pipette ist ein Feld wie alle anderen, die Vorschau fuellt die
-        # Breite der Leiste bis auf den Rand. Die kleinen Farbfelder bleiben
-        # wie sie sind.
+        # Breite der Leiste bis auf den Rand
         farbwahl.setObjectName("seiten_farbwahl")
         self._seiten_widget_merken(farbwahl.vorschau, None, 40)
         self._seiten_widget_merken(farbwahl.button_pipette, k.SEITEN_FELD_BREITE, k.SEITEN_FELD_HOEHE)

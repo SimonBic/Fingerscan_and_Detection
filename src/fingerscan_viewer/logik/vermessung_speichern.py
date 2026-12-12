@@ -30,13 +30,21 @@ from PIL import Image
 from scipy.spatial import cKDTree
 import konstanten as k
 from logik.patientenordner import freier_scan_ordner, name_vorschlag, scan_info_schreiben
+from logik.messungen import schnitt_ebene_flaeche
 
-def _flaches_material(tmesh: trimesh.Trimesh, farbe_rgb: tuple) -> None:
+def _flaches_material(tmesh: trimesh.Trimesh, farbe_rgb: tuple, deckkraft: float = 1.0) -> None:
     # Repo-weites Rezept fuer "einfarbig ohne Vertex-Farben": ein winziges
     # einfarbiges Bild und alle UVs auf 0.5. Ueberlebt den OBJ/MTL-Umweg.
+    # Durchsichtig: dann ein RGBA-Bild, die Deckkraft steht im Alphakanal.
+    # Den MTL-Eintrag "d" schreibt trimesh nicht, der Lader liest den Alpha
+    # (siehe scan_laden_speichern._aus_obj_lesen).
+    if deckkraft < 1.0:
+        bild = Image.new("RGBA", (64, 64), tuple(farbe_rgb) + (int(round(deckkraft * 255)),))
+    else:
+        bild = Image.new("RGB", (64, 64), farbe_rgb)
     tmesh.visual = trimesh.visual.texture.TextureVisuals(
         uv=np.full((len(tmesh.vertices), 2), 0.5),
-        image=Image.new("RGB", (64, 64), farbe_rgb),
+        image=bild,
     )
 
 
@@ -543,6 +551,106 @@ def speichere_strecken(aktuelle_teile: list, hand_mesh: p_v.PolyData,
     _szene_speichern(geometrien, ziel_ordner, save_path, scan_ordner, "strecken")
     print(f"Vermessung ({len(strecken)} Strecken) gespeichert unter: {save_path}")
     return save_path
+
+
+# ---------- Volumen ----------
+
+def volumen_darstellung(teile: list, hand_mesh: p_v.PolyData, messung: dict) -> tuple:
+    #Was beim Volumen zu sehen ist, im Viewer und im gespeicherten Scan
+    #gleich: (rest_teile, rot, ebene).
+    #  rot   die Dreiecke der Hand, die als Volumen zaehlen (ganze Dreiecke,
+    #        wie bei den Flaechen), wird durchsichtig rot
+    #  ebene das gelbe Quadrat in der Schnittebene, None ohne Ebene
+    #  rest  die uebrige Hand mit ihrer Textur
+    #'messung' braucht "auswahl" und "auswahl_punkte" (messungen.volumen_auswahl),
+    #dazu "ebene_punkt" und "ebene_normale" (beide None ohne Ebene).
+    rest_teile, innen = faerbe_messungen_ein(teile, [messung])
+    stuecke = innen[0]
+    rot = (p_v.merge(stuecke) if len(stuecke) > 1 else stuecke[0]) if stuecke else None
+    ebene = None
+    if messung.get("ebene_punkt") is not None:
+        ebene = schnitt_ebene_flaeche(hand_mesh, messung["ebene_punkt"], messung["ebene_normale"])
+    return rest_teile, rot, ebene
+
+
+def speichere_volumen(aktuelle_teile: list, hand_mesh: p_v.PolyData, messung: dict,
+                      scan_ordner: Path) -> Path:
+    #Eine Volumen-Messung als eigener vermessener Scan: das gemessene Volumen
+    #durchsichtig rot, die Schnittebene durchsichtig gelb, der Rest der Hand
+    #mit Textur. Das Rot kommt als erstes Objekt in die OBJ, daran erkennt
+    #patientenordner.messart_von den Scan auch ohne Eintrag in der scan.json.
+    rest_teile, rot, ebene = volumen_darstellung(aktuelle_teile, hand_mesh, messung)
+    if rot is None:
+        raise ValueError("Auf der gemessenen Seite der Ebene liegt nichts vom Scan.")
+
+    ziel_ordner, ziel_name = vermessungs_ordner(scan_ordner)
+    save_path = ziel_ordner / f"{ziel_name}.obj"
+
+    geometrien = {}
+    volumen = _als_trimesh(rot)
+    volumen.remove_unreferenced_vertices()
+    _flaches_material(volumen, k.VOLUMEN_FARBE, k.VOLUMEN_DECKKRAFT)
+    geometrien["volumen_1"] = volumen
+    if ebene is not None:
+        flaeche = _als_trimesh(ebene)
+        _flaches_material(flaeche, k.EBENE_FARBE, k.EBENE_DECKKRAFT)
+        geometrien["volumen_ebene_1"] = flaeche
+    geometrien.update(_hand_geometrien(rest_teile))
+
+    _szene_speichern(geometrien, ziel_ordner, save_path, scan_ordner, "volumen")
+    print(f"Vermessung (Volumen {messung['volumen_mm3']:.1f} mm3) gespeichert unter: {save_path}")
+    return save_path
+
+
+def schreibe_volumen_liste(messung: dict, ziel_ordner: Path, ziel_name: str):
+    #Wie die anderen Listen, eine Zeile je Angabe: Art der Messung, Volumen
+    #in mm3 und ml, die Schnittebene und bei Markierung oder Ring die Farbe
+    #und wie viele Punkte davon gefunden wurden. Liegt direkt in
+    #'vermessene_scans' neben dem Scan-Ordner. None, wenn openpyxl fehlt.
+    try:
+        from openpyxl import Workbook
+        from openpyxl.styles import Font
+    except ImportError:
+        print("openpyxl ist nicht installiert - Excel-Liste wird uebersprungen.")
+        return None
+
+    pfad = Path(ziel_ordner) / f"{ziel_name}.xlsx"
+    mappe = Workbook()
+    blatt = mappe.active
+    blatt.title = "Volumen"
+
+    zeilen = [
+        ("Scan", ziel_name),
+        ("Datum", date.today().isoformat()),
+        None,
+        ("Messung", messung["art"]),
+        ("Volumen [mm3]", round(messung["volumen_mm3"], 1)),
+        ("Volumen [ml]", round(messung["volumen_mm3"] / 1000.0, 3)),
+    ]
+    if messung.get("ebene_punkt") is not None:
+        punkt = np.asarray(messung["ebene_punkt"], dtype=float)
+        normale = np.asarray(messung["ebene_normale"], dtype=float)
+        zeilen.append(("Schnittebene Punkt [mm]", " / ".join(f"{w:.1f}" for w in punkt)))
+        zeilen.append(("Schnittebene Normale", " / ".join(f"{w:.3f}" for w in normale)))
+    if messung.get("versatz_mm") is not None:
+        # Mit dem Regler verschoben: gegenueber dem offenen Ende bzw. der Markierung
+        zeilen.append((f"{messung.get('versatz_text', 'Ebene verschoben')} [mm]", round(messung["versatz_mm"], 1)))
+    if messung.get("farbe"):
+        zeilen.append(("Markierungsfarbe", messung["farbe"]))
+    if messung.get("punkte_anzahl") is not None:
+        zeilen.append(("Gefundene Punkte", int(messung["punkte_anzahl"])))
+
+    for nummer, zeile in enumerate(zeilen, start=1):
+        if zeile is None:
+            continue
+        blatt.cell(row=nummer, column=1, value=zeile[0]).font = Font(bold=True)
+        blatt.cell(row=nummer, column=2, value=zeile[1])
+    blatt.column_dimensions["A"].width = 26
+    blatt.column_dimensions["B"].width = 36
+
+    mappe.save(str(pfad))
+    print(f"Ergebnisliste gespeichert unter: {pfad}")
+    return pfad
 
 
 def _anteil_flaeche(messung: dict) -> float:

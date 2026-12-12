@@ -25,6 +25,9 @@ class ViewerKachel(QFrame):
 
         self.plotter = QtInteractor(self)
         self.plotter.set_background("F5F7FA")
+        # Durchsichtige Teile (Volumen rot, Schnittebene gelb) sonst falsch
+        # uebereinander. Ohne durchsichtige Teile kostet das nichts.
+        self.plotter.enable_depth_peeling()
         layout.addWidget(self.plotter.interactor)
 
         self.ordner = None
