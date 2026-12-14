@@ -154,12 +154,14 @@ class HauptFenster(UI_Aufbau_Mixin, QMainWindow):
         self.isolieren_ablauf = None
         self.automatisch_modus_aktiv = False
         self.zeichnungs_status = {"flaeche": None, "landmarken": None, "punkte_eingezeichnet": None,
-                                  "auswahl": None, "auswahl_punkte": None}
+                                  "auswahl": None, "auswahl_punkte": None, "mess_flaeche": None}
         # Mehrfach-Vermessung: je Eintrag
-        # {"flaeche", "flaeche_mm2", "umfang_mm", "actor", "zahl_actor",
-        #  "auswahl", "auswahl_punkte"}. Die zwei letzten sind das Selection-
-        # Feld ueber die ganze Hand, damit faerbt speichere_vermessung die Hand
-        # genau an der gezeichneten Linie ein.
+        # {"flaeche", "mess_flaeche", "flaeche_mm2", "umfang_mm", "actor",
+        #  "zahl_actor", "auswahl", "auswahl_punkte"}. mess_flaeche ist die
+        # feinere Flaeche nur fuer die Zahlen (draw_area_on_scan.mess_flaeche).
+        # auswahl und auswahl_punkte sind das Selection-Feld ueber die ganze
+        # Hand, damit faerbt speichere_vermessung die Hand genau an der
+        # gezeichneten Linie ein.
         self.vermessungen = []
         # Strecken vermessen: die fertigen Strecken, je Eintrag {"pfad",
         # "laenge_mm", "teil_laengen", "punkte_anzahl", "actors"}, und die
@@ -1294,6 +1296,7 @@ class HauptFenster(UI_Aufbau_Mixin, QMainWindow):
         self.zeichnungs_status["punkte_eingezeichnet"] = None
         self.zeichnungs_status["auswahl"] = None
         self.zeichnungs_status["auswahl_punkte"] = None
+        self.zeichnungs_status["mess_flaeche"] = None
 
     def zeichnen_klick(self):
         if self.aktueller_ordner is None:
@@ -1391,9 +1394,14 @@ class HauptFenster(UI_Aufbau_Mixin, QMainWindow):
         #Die Liste ist schon nach Groesse sortiert, Bereich 1 ist der
         #groesste.
         messwerte = []
-        for nummer, flaeche in enumerate(self.zeichnungs_status["flaeche"], start=1):
+        flaechen = self.zeichnungs_status["flaeche"]
+        # Von Hand gezeichnet ist es genau ein Bereich, dafuer gibt es die
+        # feinere Flaeche fuer die Zahlen. Beim Stift nicht.
+        mess = self.zeichnungs_status.get("mess_flaeche")
+        for nummer, flaeche in enumerate(flaechen, start=1):
+            gemessen = mess if mess is not None and len(flaechen) == 1 else flaeche
             flaecheninhalt, umfang = berechne_flaeche_und_umfang(
-                flaeche, self.zeichnungs_status["punkte_eingezeichnet"])
+                gemessen, self.zeichnungs_status["punkte_eingezeichnet"])
             messwerte.append({"nummer": nummer, "flaeche": flaeche,
                               "flaeche_mm2": flaecheninhalt, "umfang_mm": umfang})
         return messwerte
@@ -1498,6 +1506,7 @@ class HauptFenster(UI_Aufbau_Mixin, QMainWindow):
         self.zeichnungs_status["flaeche"] = flaechen
         self.zeichnungs_status["landmarken"] = {}
         self.zeichnungs_status["punkte_eingezeichnet"] = None
+        self.zeichnungs_status["mess_flaeche"] = None
 
         #Jeden Bereich einzeln einfaerben, damit man sie auseinanderhalten
         #kann. Die Reihenfolge entspricht der Nummerierung in der Liste.
@@ -1569,7 +1578,12 @@ class HauptFenster(UI_Aufbau_Mixin, QMainWindow):
     def flaeche_fertig_gemalt(self, flaeche):
         # Wird aus dem Picking-Callback aufgerufen, sobald eine Schleife
         # geschlossen wurde. Danach ist sofort die naechste Flaeche dran.
-        flaecheninhalt, umfang = berechne_flaeche_und_umfang(flaeche)
+        # Die Zahlen von der feineren Flaeche, angezeigt und gespeichert wird
+        # die normale (siehe draw_area_on_scan.mess_flaeche)
+        mess = self.zeichnungs_status.get("mess_flaeche")
+        if mess is None:
+            mess = flaeche
+        flaecheninhalt, umfang = berechne_flaeche_und_umfang(mess)
         nummer = len(self.vermessungen) + 1
 
         actor = self.plotter.add_mesh(
@@ -1582,6 +1596,7 @@ class HauptFenster(UI_Aufbau_Mixin, QMainWindow):
 
         self.vermessungen.append({
             "flaeche": flaeche,
+            "mess_flaeche": mess,
             "flaeche_mm2": flaecheninhalt,
             "umfang_mm": umfang,
             "actor": actor,
@@ -1649,7 +1664,8 @@ class HauptFenster(UI_Aufbau_Mixin, QMainWindow):
                 # Nur der Teil einer Markierung, der ueber der Falte liegt, gehoert
                 # zur Bezugsflaeche - sonst koennte der Anteil ueber 100 % steigen
                 for messung in self.vermessungen:
-                    messung["flaeche_anteil_mm2"] = flaeche_oberhalb_falte(messung["flaeche"])
+                    messung["flaeche_anteil_mm2"] = flaeche_oberhalb_falte(
+                        messung.get("mess_flaeche", messung["flaeche"]))
                 print(f"Finger surface above the web between the fingers: {finger_flaeche:.1f} mm²")
             except Exception as e:
                 finger_flaeche = None
@@ -1733,21 +1749,26 @@ class HauptFenster(UI_Aufbau_Mixin, QMainWindow):
 
     @staticmethod
     def _neue_offene_strecke():
-        #ids: Handpunkte der Klicks, abschnitte: [(punkte, laenge)] zwischen
+        #ids: Handpunkte neben den Klicks (fuer Dijkstra), punkte: die
+        #angeklickten Stellen selbst, abschnitte: [(punkte, laenge)] zwischen
         #je zwei Klicks, die Actors: was davon im Viewer steht
-        return {"ids": [], "abschnitte": [], "punkt_actors": [], "linien_actors": []}
+        return {"ids": [], "punkte": [], "abschnitte": [], "punkt_actors": [], "linien_actors": []}
 
     def _strecken_punkt_gesetzt(self, punkt, picker=None):
         hand = self.aktuelles_hand_mesh
         offen = self._offene_strecke
         if hand is None or offen is None:
             return
+        # Gemessen wird ab der angeklickten Stelle auf dem Dreieck, nicht ab
+        # dem naechsten Netzpunkt (siehe geodaetischer_abschnitt)
+        punkt = np.asarray(punkt, dtype=float)
         punkt_id = int(hand.find_closest_point(punkt))
         # Zweimal auf dieselbe Stelle gibt keinen Abschnitt
-        if offen["ids"] and punkt_id == offen["ids"][-1]:
+        if offen["punkte"] and np.linalg.norm(punkt - offen["punkte"][-1]) < k.STRECKE_GLEICHER_PUNKT_MM:
             return
         if offen["ids"]:
-            punkte, laenge = geodaetischer_abschnitt(hand, offen["ids"][-1], punkt_id)
+            punkte, laenge = geodaetischer_abschnitt(hand, offen["ids"][-1], punkt_id,
+                                                     offen["punkte"][-1], punkt)
             offen["abschnitte"].append((punkte, laenge))
             # Derselbe Schlauch wie im gespeicherten Scan. Eine Linie direkt
             # auf der Haut verschwindet stellenweise darin.
@@ -1758,9 +1779,10 @@ class HauptFenster(UI_Aufbau_Mixin, QMainWindow):
         else:
             print(f"Distance {len(self.strecken) + 1} started")
         offen["ids"].append(punkt_id)
+        offen["punkte"].append(punkt)
         # Die Kugeln und Linien sind nicht anklickbar, Rechtsklicks treffen nur die Hand
         offen["punkt_actors"].append(self.plotter.add_mesh(
-            p_v.Sphere(radius=k.STRECKE_PUNKT_RADIUS, center=np.asarray(hand.points[punkt_id])),
+            p_v.Sphere(radius=k.STRECKE_PUNKT_RADIUS, center=punkt),
             color=k.STRECKE_FARBE_OFFEN, pickable=False, reset_camera=False))
         self._zeige_strecken()
 
@@ -1824,6 +1846,7 @@ class HauptFenster(UI_Aufbau_Mixin, QMainWindow):
             print("The open distance has no point to take back")
             return
         offen["ids"].pop()
+        offen["punkte"].pop()
         entfernen = [offen["punkt_actors"].pop()]
         if offen["abschnitte"]:
             offen["abschnitte"].pop()

@@ -5,7 +5,9 @@ from pathlib import Path
 import trimesh
 import numpy as np
 import vtk
-from PIL import Image 
+from PIL import Image
+from scipy.sparse import coo_matrix
+from scipy.sparse.csgraph import connected_components
 import konstanten as k
 from logik.patientenordner import freier_scan_ordner, name_vorschlag, scan_info_schreiben
 from logik.scan_laden_speichern import load_teilmeshe_mit_textur as scan_teile_laden
@@ -178,7 +180,39 @@ def selection_skalare(hand_mesh, circle_points):
     selector.GenerateSelectionScalarsOn()
     selector.Update()
 
-    return p_v.wrap(selector.GetOutput())
+    mit_skalaren = p_v.wrap(selector.GetOutput())
+    werte = np.asarray(mit_skalaren["Selection"], dtype=float).copy()
+    netz = mit_skalaren if mit_skalaren.is_all_triangles else mit_skalaren.triangulate()
+    dreiecke = netz.faces.reshape(-1, 4)[:, 1:]
+
+    # Teile des Scans, die mit der Linie gar nicht zusammenhaengen, sind
+    # aussen. vtkSelectPolyData gibt ihnen das Vorzeichen von innen, dann
+    # zaehlten sie zur Flaeche dazu. Am Original U6 sind das 4 lose Stuecke
+    # mit zusammen 220 mm2, an einem Test mit zweitem Zylinder daneben kam
+    # das Zehnfache heraus.
+    n = netz.n_points
+    kanten = np.vstack([dreiecke[:, [0, 1]], dreiecke[:, [1, 2]]])
+    _, stueck = connected_components(
+        coo_matrix((np.ones(len(kanten)), (kanten[:, 0], kanten[:, 1])), shape=(n, n)), directed=False)
+    start = int(np.argmin(np.linalg.norm(np.asarray(netz.points) - circle_points[0], axis=1)))
+    an_der_linie = stueck == stueck[start]
+    werte[~an_der_linie] = np.abs(werte[~an_der_linie])
+
+    # Innen soll der kleinere Teil sein. vtkSelectPolyData schaetzt das nur
+    # grob ueber die Zahl der Dreiecke, sind beide Teile etwa gleich gross,
+    # liegt es daneben. An einem Testzylinder (Flaeche ueber den halben
+    # Umfang) war innen der Rest mit 1493 mm2 statt der umrandeten 1377 mm2,
+    # an einem isolierten Finger ginge das bei einer sehr grossen Flaeche
+    # genauso. Deshalb hier nach dem Flaecheninhalt entscheiden und sonst das
+    # Vorzeichen umdrehen, verglichen nur auf dem Stueck an der Linie.
+    groesse = np.asarray(netz.compute_cell_sizes(length=False, area=True, volume=False)["Area"])
+    dabei = an_der_linie[dreiecke[:, 0]]
+    innen = werte[dreiecke].mean(axis=1) < 0
+    if groesse[innen & dabei].sum() > groesse[~innen & dabei].sum():
+        werte[an_der_linie] = -werte[an_der_linie]
+
+    mit_skalaren["Selection"] = werte
+    return mit_skalaren
 
 
 def get_hand_region(hand_mesh, circle_points):
@@ -216,6 +250,73 @@ def flaeche_aus_auswahl(mit_skalaren):
     # das "Selection"-Array bleibt dabei erhalten (wird fuer den
     # Umfang in messungen.umfang_der_schnittkante() gebraucht)
     return flaeche.clean()
+
+
+def mess_flaeche(mit_skalaren, circle_points):
+    #Die Flaeche fuer die Messwerte (Flaecheninhalt, Umfang, Anteil), genauer
+    #als die von flaeche_aus_auswahl. Die schneidet am Nulldurchgang linear
+    #durch jedes Dreieck, bei Dreiecken um 1 mm schneidet das Ecken und
+    #Kruemmung der Linie ab. Dazu fuehrt VTK die Schleife entlang der
+    #Dreieckskanten, und wo die von der Linie abweicht (bis 0,8 mm bei weit
+    #auseinander gesetzten Punkten), bekommen einzelne Punkte das falsche
+    #Vorzeichen. An Testformen mit bekannter Flaeche (Ebene, Zylinder, Kugel,
+    #unregelmaessiges Netz wie ein Scan) waren das -1,8 bis +1,3 % bei der
+    #Flaeche und -3,2 bis +3,5 % beim Umfang.
+    #
+    #Deshalb wird noch einmal geschnitten, auf einem Stueck Haut um die Linie,
+    #zweimal verfeinert (jedes Dreieck in 16), mit der Linie alle 0,25 mm
+    #abgetastet und auf die Haut gelegt. An denselben Formen -0,2 bis 0 % und
+    #-1,1 bis 0 %. Die ganze Hand so zu verfeinern dauert bei einem Handscan
+    #ueber 3 s.
+    #
+    #Angezeigt und gespeichert wird weiter die Flaeche von flaeche_aus_auswahl,
+    #an deren Punkten haengt z.B. die Hoehe fuers Volumen ab Markierung.
+    #'mit_skalaren' ist die Hand mit dem Selection-Feld (selection_skalare).
+    #None, wenn nichts herauskommt, dann zaehlt die normale Flaeche.
+    netz = mit_skalaren if mit_skalaren.is_all_triangles else mit_skalaren.triangulate()
+    grob = np.asarray(netz["Selection"], dtype=float)
+    dreiecke = netz.faces.reshape(-1, 4)
+    nah = (grob[dreiecke[:, 1:]] < k.FLAECHE_MESS_RAND_MM).any(axis=1)
+    if not nah.any():
+        return None
+
+    # Innen und ein Rand drumherum. Das Feld ist der Abstand im Raum, ein
+    # Nachbarfinger knapp neben der Linie kaeme als eigene Insel mit, die
+    # faellt ueber den Zusammenhang mit der Linie weg.
+    stueck = p_v.PolyData(np.asarray(netz.points), dreiecke[nah].ravel())
+    stueck.point_data["grob"] = grob
+    stueck = stueck.clean(point_merging=False)
+    stueck = stueck.connectivity("closest", closest_point=np.asarray(circle_points[0], dtype=float))
+
+    # Die Linie zwischen den Klicks fein abtasten und auf die Haut legen
+    schleife = np.vstack([circle_points, circle_points[:1]])
+    teile = []
+    for a, b in zip(schleife[:-1], schleife[1:]):
+        anzahl = max(int(np.ceil(np.linalg.norm(b - a) / k.FLAECHE_MESS_LINIE_MM)), 1)
+        teile.append(a + np.linspace(0.0, 1.0, anzahl, endpoint=False)[:, None] * (b - a))
+    dicht = np.vstack(teile)
+    locator = vtk.vtkStaticCellLocator()
+    locator.SetDataSet(stueck)
+    locator.BuildLocator()
+    naechster = [0.0, 0.0, 0.0]
+    zelle, teil, abstand2 = vtk.reference(0), vtk.reference(0), vtk.reference(0.0)
+    for i in range(len(dicht)):
+        locator.FindClosestPoint(dicht[i], naechster, zelle, teil, abstand2)
+        dicht[i] = naechster
+    dicht = dicht[np.r_[True, np.linalg.norm(np.diff(dicht, axis=0), axis=1) > 1e-9]]
+
+    fein = stueck.subdivide(k.FLAECHE_MESS_VERFEINERN, subfilter="linear")
+    mit_fein = selection_skalare(fein, dicht)
+    # vtkSelectPolyData nimmt den kleineren Teil als innen. Auf dem Stueck
+    # kann das der Rand draussen sein (grosse Flaeche, schmaler Rand), dann
+    # umdrehen. Welche Seite innen ist, sagt das Feld der ganzen Hand an den
+    # Punkten, die weit genug von der Linie weg sind.
+    fein_wert = np.asarray(mit_fein["Selection"], dtype=float)
+    grob_fein = np.asarray(fein["grob"], dtype=float)
+    weit = np.abs(grob_fein) > k.FLAECHE_MESS_SEITE_MM
+    if weit.any() and np.mean(np.sign(fein_wert[weit]) == np.sign(grob_fein[weit])) < 0.5:
+        mit_fein["Selection"] = -fein_wert
+    return flaeche_aus_auswahl(mit_fein)
 
 
 def extract_faces_of_hand(hand_mesh, mask):
@@ -294,6 +395,12 @@ def draw_circle_on_scan(mesh, plotter: p_v.Plotter, path: Path, status, bei_flae
             #Liste, weil der Stift-Weg mehrere Bereiche liefern kann.
             #Von Hand gemalt ist es immer genau einer.
             status["flaeche"] = [flaeche]
+            #Nur fuer die Messwerte, genauer an der Linie (siehe mess_flaeche)
+            try:
+                status["mess_flaeche"] = mess_flaeche(mit_skalaren, scan.points)
+            except Exception as e:
+                print(f"The finer area for the measured values failed, the normal one counts: {e}")
+                status["mess_flaeche"] = None
             print("Kreis geschlossen!")
 
             if bei_flaeche_fertig is None:

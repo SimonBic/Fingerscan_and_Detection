@@ -96,7 +96,7 @@ def spanne_pfad(hand_mesh: p_v.PolyData, punkte: np.ndarray, punkt_ids: np.ndarr
     #Nachbarfinger springen, der zufaellig nah liegt. Zum Schluss jeder Punkt
     #genau auf das Netz.
     normalen, locator, dreiecke = _netz_daten(hand_mesh)
-    if len(punkte) < 3 or dreiecke is None:
+    if len(punkte) < 2 or dreiecke is None:
         return np.asarray(punkte, dtype=float)
 
     drin = np.zeros(hand_mesh.n_points, dtype=bool)
@@ -133,13 +133,32 @@ def spanne_pfad(hand_mesh: p_v.PolyData, punkte: np.ndarray, punkt_ids: np.ndarr
     return pfad
 
 
-def geodaetischer_abschnitt(hand_mesh: p_v.PolyData, von_id: int, bis_id: int) -> tuple:
+def geodaetischer_abschnitt(hand_mesh: p_v.PolyData, von_id: int, bis_id: int,
+                            von_punkt=None, bis_punkt=None) -> tuple:
     #Ein Stueck einer Strecke: der kuerzeste Weg ueber die Oberflaeche (nicht
     #Luftlinie) zwischen zwei Punkten der Hand. Dijkstra liefert den Weg
     #entlang der Kanten, spanne_pfad zieht ihn straff. Rueckgabe: (punkte vom
     #Start zum Ziel, Laenge in mm).
-    pfad = hand_mesh.geodesic(von_id, bis_id, keep_order=True)
-    punkte = spanne_pfad(hand_mesh, np.asarray(pfad.points), np.asarray(pfad["vtkOriginalPointIds"]))
+    #
+    #von_punkt und bis_punkt sind die angeklickten Stellen auf der Haut, die
+    #ids nur die Netzpunkte daneben fuer Dijkstra. Mit ihnen beginnt und endet
+    #der Weg genau am Klick. Der naechste Netzpunkt liegt am Scan im Mittel
+    #0,3 mm daneben, manchmal ueber 1 mm, das waren bei einer 10 mm Strecke
+    #bis 9 % und bei 3 mm bis 30 % Fehler, egal wie genau der Rest ist.
+    if von_id == bis_id:
+        punkte = np.asarray(hand_mesh.points[[von_id]], dtype=float)
+        ids = np.array([von_id])
+    else:
+        pfad = hand_mesh.geodesic(von_id, bis_id, keep_order=True)
+        punkte = np.asarray(pfad.points, dtype=float)
+        ids = np.asarray(pfad["vtkOriginalPointIds"])
+    if von_punkt is not None:
+        punkte = np.vstack([np.asarray(von_punkt, dtype=float), punkte])
+    if bis_punkt is not None:
+        punkte = np.vstack([punkte, np.asarray(bis_punkt, dtype=float)])
+    # Klick genau auf einem Netzpunkt: der Punkt stuende sonst doppelt da
+    neu = np.r_[True, np.linalg.norm(np.diff(punkte, axis=0), axis=1) > 1e-9]
+    punkte = spanne_pfad(hand_mesh, punkte[neu], ids)
     laenge = float(np.linalg.norm(np.diff(punkte, axis=0), axis=1).sum())
     return punkte, laenge
 
@@ -149,11 +168,6 @@ def _offene_kanten(mesh: p_v.PolyData) -> int:
                                       manifold_edges=False, non_manifold_edges=False).n_cells
 
 
-# Die Hand mit einheitlicher Wicklung, fuer die zuletzt benutzte Hand. Der
-# Regler beim Volumen ruft das bei jeder Bewegung.
-_wicklung_cache = {"schluessel": None, "mesh": None}
-
-
 def _einheitlich_gewickelt(mesh: p_v.PolyData) -> p_v.PolyData:
     #Ordnet die Dreiecke so, dass Nachbarn in dieselbe Richtung laufen. Beim
     #Zusammenfuehren der Scan-Teile (p_v.merge) werden die Punkte an den
@@ -161,12 +175,28 @@ def _einheitlich_gewickelt(mesh: p_v.PolyData) -> p_v.PolyData:
     #gewickelt. Am echten Zeigefinger: 550 Kanten, die beide Nachbardreiecke
     #in derselben Richtung durchlaufen. Dann baut vtkClipClosedSurface keinen
     #Deckel und das Volumen ab der Falte kam als 0,15 statt 15,8 ml heraus.
+    return mesh.compute_normals(consistent_normals=True, auto_orient_normals=False,
+                                split_vertices=False, point_normals=False, cell_normals=True)
+
+
+# Die geschlossene Hand, fuer die zuletzt benutzte Hand. Der Regler beim
+# Volumen schneidet bei jeder Bewegung davon ab.
+_geschlossen_cache = {"schluessel": None, "mesh": None}
+
+
+def _geschlossene_hand(mesh: p_v.PolyData) -> p_v.PolyData:
+    #Jedes Volumen wird von der GESCHLOSSENEN Hand abgeschnitten: Wicklung
+    #einheitlich, offenes Ende und kleine Loecher gedeckelt, alles nach aussen
+    #(schliesse_offenes_ende). Liegt die Ebene ueber dem offenen Ende, wird
+    #dessen Deckel einfach mit weggeschnitten und aendert nichts. Liegt sie
+    #knapp darueber, schneidet sie durch den schraegen, gezackten Rand, offen
+    #gab es dort keinen Deckel (am echten Zeigefinger bis 2 mm ueber dem
+    #Rand). Mit Deckel geht der Wert dort stetig ins gesamte Volumen ueber.
     schluessel = (id(mesh), mesh.n_points, mesh.n_cells)
-    if _wicklung_cache["schluessel"] != schluessel:
-        einheitlich = mesh.compute_normals(consistent_normals=True, auto_orient_normals=False,
-                                           split_vertices=False, point_normals=False, cell_normals=True)
-        _wicklung_cache.update(schluessel=schluessel, mesh=einheitlich)
-    return _wicklung_cache["mesh"]
+    if _geschlossen_cache["schluessel"] != schluessel:
+        _geschlossen_cache.update(schluessel=schluessel,
+                                  mesh=schliesse_offenes_ende(_einheitlich_gewickelt(mesh)))
+    return _geschlossen_cache["mesh"]
 
 
 def _volumen_geschlossen(mesh: p_v.PolyData) -> float:
@@ -174,7 +204,7 @@ def _volumen_geschlossen(mesh: p_v.PolyData) -> float:
     #.volume stumm Unsinn, der umso groesser wird, je weiter die Flaeche vom
     #Ursprung weg liegt. Lieber ein Fehler, den man sieht.
     if _offene_kanten(mesh):
-        raise ValueError("Der Scan ist über der Ebene nicht geschlossen (Loch im Scan), "
+        raise ValueError("Der Scan ist nicht geschlossen (großes Loch im Scan), "
                          "das Volumen wäre falsch.")
     return float(mesh.volume)
 
@@ -183,25 +213,10 @@ def schneide_und_deckle(mesh: p_v.PolyData, normal: np.ndarray, origin: np.ndarr
     #Schneidet und deckelt, da sonst .volume eine falsche Ebene bei der Volumenberechnug von einem nicht wasserdichten
     #Objekt berechnet
     #
-    #vtkClipClosedSurface baut den Deckel nur, wenn alle Dreiecke gleich
-    #herum und nach aussen zeigen. Sonst fehlt er stumm, das Ergebnis ist
-    #offen und .volume rechnet Unsinn. Deshalb erst die Wicklung
-    #vereinheitlichen (siehe _einheitlich_gewickelt). Danach zeigen alle nach
-    #aussen oder alle nach innen, fehlt dann noch etwas, mit umgedrehten
-    #Dreiecken noch einmal und das Ergebnis mit weniger offenen Kanten nehmen.
-    mesh = _einheitlich_gewickelt(mesh)
-    ergebnis = _schneide_und_deckle_einmal(mesh, normal, origin)
-    offen = _offene_kanten(ergebnis)
-    if offen:
-        umgedreht = mesh.copy(deep=True)
-        umgedreht.flip_faces(inplace=True)
-        zweiter = _schneide_und_deckle_einmal(umgedreht, normal, origin)
-        if _offene_kanten(zweiter) < offen:
-            ergebnis = zweiter
-    return ergebnis
-
-
-def _schneide_und_deckle_einmal(mesh: p_v.PolyData, normal, origin) -> p_v.PolyData:
+    #Geschnitten wird die geschlossene Hand (siehe _geschlossene_hand), mit
+    #einer offenen oder uneinheitlich gewickelten baut vtkClipClosedSurface
+    #keinen Deckel. Das Volumen haengt trotzdem nicht am Deckel, siehe
+    #_volumen_ueber_der_ebene.
     ebene = vtk.vtkPlane()
     ebene.SetNormal(*normal)
     ebene.SetOrigin(*origin)
@@ -210,12 +225,52 @@ def _schneide_und_deckle_einmal(mesh: p_v.PolyData, normal, origin) -> p_v.PolyD
     ebenen_sammlung.AddItem(ebene)
  
     clipper = vtk.vtkClipClosedSurface()
-    clipper.SetInputData(mesh)
+    clipper.SetInputData(_geschlossene_hand(mesh))
     clipper.SetClippingPlanes(ebenen_sammlung)
     clipper.SetGenerateFaces(True)
     clipper.Update()
  
     return p_v.wrap(clipper.GetOutput())
+
+
+def _volumen_ueber_der_ebene(geschnitten: p_v.PolyData, punkt, normale, toleranz: float = 1e-3) -> float:
+    #Volumen eines abgeschnittenen Stuecks mit der Schnittebene als Bezug
+    #(Divergenzsatz mit dem Feld Hoehe ueber der Ebene mal Normale): jedes
+    #Dreieck bildet mit seinem Schatten auf der Ebene ein Prisma, Grundflaeche
+    #ist seine Flaeche in Richtung der Normalen (mit Vorzeichen, unten
+    #liegende Dreiecke ziehen ab), Hoehe der Abstand seines Schwerpunkts zur
+    #Ebene. Die Summe ist das Volumen.
+    #
+    #Der Deckel liegt IN der Ebene, Hoehe 0, er traegt nichts bei. Deshalb
+    #stimmt der Wert auch dann, wenn vtkClipClosedSurface den Deckel nicht
+    #oder nur halb bauen konnte. Das passiert, wenn die Ebene durch den
+    #gezackten Faecher am offenen Ende geht (am isolierten Finger mit 22 mm
+    #Zylinder bei 3 und 4 mm ueber dem Rand). Offene Kanten AUSSERHALB der
+    #Ebene sind dagegen ein Loch im Scan, dann lieber ein Fehler.
+    n = np.asarray(normale, dtype=float)
+    n = n / np.linalg.norm(n)
+    punkt = np.asarray(punkt, dtype=float)
+    dreiecke = geschnitten if geschnitten.is_all_triangles else geschnitten.triangulate()
+    if dreiecke.n_cells == 0:
+        return 0.0
+
+    rand = dreiecke.extract_feature_edges(boundary_edges=True, feature_edges=False,
+                                          manifold_edges=False, non_manifold_edges=False)
+    if rand.n_points and np.any(np.abs((np.asarray(rand.points, dtype=float) - punkt) @ n) > toleranz):
+        raise ValueError("Der Scan ist über der Ebene nicht geschlossen (großes Loch im Scan), "
+                         "das Volumen wäre falsch.")
+
+    p = np.asarray(dreiecke.points, dtype=float)
+    f = dreiecke.faces.reshape(-1, 4)[:, 1:]
+    a, b, c = p[f[:, 0]], p[f[:, 1]], p[f[:, 2]]
+    grundflaeche = 0.5 * np.cross(b - a, c - a) @ n
+    hoehe = ((a + b + c) / 3 - punkt) @ n
+    return float(abs(np.sum(grundflaeche * hoehe)))
+
+
+def _volumen_ueber(hand_mesh: p_v.PolyData, punkt, normale) -> float:
+    geschnitten = schneide_und_deckle(hand_mesh, normal=normale, origin=punkt)
+    return _volumen_ueber_der_ebene(geschnitten, punkt, normale)
 
 def volumen_ab_markierung(hand_mesh: p_v.PolyData, teile: list, hex_code: str, toleranz: float = 40.0):
     markierte_punkte = finde_markierungs_punkte(teile, hex_code, toleranz)
@@ -223,9 +278,9 @@ def volumen_ab_markierung(hand_mesh: p_v.PolyData, teile: list, hex_code: str, t
         raise ValueError(f"Keine Markierung mit Farbe {hex_code} gefunden.")
  
     schnitt_hoehe = markierte_punkte[:, 2].mean()
-    geschnitten = schneide_und_deckle(hand_mesh, normal=(0, 0, 1), origin=(0, 0, schnitt_hoehe))
+    volumen = _volumen_ueber(hand_mesh, (0, 0, schnitt_hoehe), (0, 0, 1))
  
-    return _volumen_geschlossen(geschnitten), schnitt_hoehe, len(markierte_punkte)
+    return volumen, schnitt_hoehe, len(markierte_punkte)
 
 def baue_pca_ebene(punkte: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     schwerpunkt = punkte.mean(axis=0)
@@ -243,9 +298,9 @@ def volumen_ab_ring(hand_mesh: p_v.PolyData, teile: list, hex_code: str, toleran
         raise ValueError(f"Keine ausreichende Ring-Markierung mit Farbe {hex_code} gefunden.")
  
     schwerpunkt, normale = baue_pca_ebene(markierte_punkte)
-    geschnitten = schneide_und_deckle(hand_mesh, normal=normale, origin=schwerpunkt)
+    volumen = _volumen_ueber(hand_mesh, schwerpunkt, normale)
  
-    return _volumen_geschlossen(geschnitten), schwerpunkt, normale, len(markierte_punkte)
+    return volumen, schwerpunkt, normale, len(markierte_punkte)
 
 def volumen_ab_fingerzwischenfalte(hand_mesh: p_v.PolyData) -> float:
     bounds = hand_mesh.bounds
@@ -255,8 +310,7 @@ def volumen_ab_fingerzwischenfalte(hand_mesh: p_v.PolyData) -> float:
             "ist das ein isolierter, final ausgerichteter Finger?"
         )
  
-    geschnitten = schneide_und_deckle(hand_mesh, normal=(0, 0, 1), origin=(0, 0, 0))
-    return _volumen_geschlossen(geschnitten)
+    return _volumen_ueber(hand_mesh, (0, 0, 0), (0, 0, 1))
 
 
 def flaeche_oberhalb_falte(mesh: p_v.PolyData) -> float:
@@ -279,25 +333,16 @@ def flaeche_ab_fingerzwischenfalte(hand_mesh: p_v.PolyData) -> float:
     return flaeche_oberhalb_falte(hand_mesh)
 
 
-def _offener_rand(mesh: p_v.PolyData):
-    # Die Punkte am offenen Rand, None wenn das Mesh geschlossen ist
-    rand = mesh.extract_feature_edges(
-        boundary_edges=True, feature_edges=False, non_manifold_edges=False, manifold_edges=False
-    )
-    if rand.n_points == 0:
-        return None
-    return np.unique(rand.points, axis=0)
-
-
 def offener_rand_ebene(mesh: p_v.PolyData):
-    #Die Ebene durch den offenen Rand (PCA, wie beim Deckel in
-    #schliesse_offenes_ende), z.B. dort, wo der Finger abgetrennt wurde.
-    #(punkt, normale) oder None, wenn das Mesh geschlossen ist. Die Normale
-    #zeigt in den Finger hinein, dahin schiebt der Regler die Ebene.
-    rand_punkte = _offener_rand(mesh)
-    if rand_punkte is None:
+    #Die Ebene durch den offenen Rand (PCA), z.B. dort, wo der Finger
+    #abgetrennt wurde. Nur der laengste Rand zaehlt, ein kleines Loch im Scan
+    #wuerde die Ebene sonst schief ziehen. (punkt, normale) oder None, wenn
+    #das Mesh geschlossen ist. Die Normale zeigt in den Finger hinein, dahin
+    #schiebt der Regler die Ebene.
+    schleifen = _rand_schleifen(mesh)
+    if not schleifen:
         return None
-    punkt, normale = baue_pca_ebene(rand_punkte)
+    punkt, normale = baue_pca_ebene(schleifen[0])
     if np.dot(np.asarray(mesh.points, dtype=float).mean(axis=0) - punkt, normale) < 0:
         normale = -normale
     return punkt, normale
@@ -305,7 +350,7 @@ def offener_rand_ebene(mesh: p_v.PolyData):
 
 def volumen_ueber_ebene(hand_mesh: p_v.PolyData, punkt, normale) -> float:
     #Volumen auf der Seite der Ebene, in die die Normale zeigt, gedeckelt
-    return _volumen_geschlossen(schneide_und_deckle(hand_mesh, normal=normale, origin=punkt))
+    return _volumen_ueber(hand_mesh, punkt, normale)
 
 
 def regler_bereich(hand_mesh: p_v.PolyData, punkt, normale) -> tuple:
@@ -350,34 +395,38 @@ def volumen_auswahl(hand_mesh: p_v.PolyData, punkt, normale) -> np.ndarray:
              @ np.asarray(normale, dtype=float))
 
 
-def _rand_schleife(mesh: p_v.PolyData):
-    #Der laengste offene Rand als geordnete Punktfolge, None wenn das Mesh
-    #geschlossen ist. Geordnet, wie der Rand wirklich verlaeuft (vtkStripper),
-    #nicht nach dem Winkel um die Mitte: bei einem gezackten Rand passten die
-    #Kanten eines nach Winkel sortierten Deckels nicht auf die Randkanten, am
-    #echten Zeigefinger blieben 21 Kanten offen.
+def _umfang(schleife: np.ndarray) -> float:
+    return float(np.linalg.norm(schleife - np.roll(schleife, 1, axis=0), axis=1).sum())
+
+
+def _rand_schleifen(mesh: p_v.PolyData) -> list:
+    #Alle offenen Raender als geordnete Punktfolgen, der laengste (das offene
+    #Ende) zuerst, leer wenn das Mesh geschlossen ist. Geordnet, wie der Rand
+    #wirklich verlaeuft (vtkStripper), nicht nach dem Winkel um die Mitte: bei
+    #einem gezackten Rand passten die Kanten eines nach Winkel sortierten
+    #Deckels nicht auf die Randkanten, am echten Zeigefinger blieben 21 Kanten
+    #offen.
     rand = mesh.extract_feature_edges(boundary_edges=True, feature_edges=False,
                                       non_manifold_edges=False, manifold_edges=False)
     if rand.n_cells == 0:
-        return None
+        return []
     stripper = vtk.vtkStripper()
     stripper.SetInputData(rand)
     stripper.JoinContiguousSegmentsOn()
     stripper.Update()
     linien = p_v.wrap(stripper.GetOutput())
     punkte, zellen = np.asarray(linien.points), linien.lines
-    beste, i = None, 0
+    schleifen, i = [], 0
     while i < len(zellen):
         anzahl = zellen[i]
-        ids = zellen[i + 1:i + 1 + anzahl]
+        schleife = punkte[zellen[i + 1:i + 1 + anzahl]]
         i += anzahl + 1
-        if beste is None or len(ids) > len(beste):
-            beste = ids
-    schleife = punkte[beste]
-    # Geschlossene Schleife: erster Punkt steht am Ende noch einmal
-    if len(schleife) > 1 and np.allclose(schleife[0], schleife[-1]):
-        schleife = schleife[:-1]
-    return schleife
+        # Geschlossene Schleife: erster Punkt steht am Ende noch einmal
+        if len(schleife) > 1 and np.allclose(schleife[0], schleife[-1]):
+            schleife = schleife[:-1]
+        if len(schleife) >= 3:
+            schleifen.append(schleife)
+    return sorted(schleifen, key=_umfang, reverse=True)
 
 
 def schliesse_offenes_ende(mesh: p_v.PolyData) -> p_v.PolyData:
@@ -392,15 +441,29 @@ def schliesse_offenes_ende(mesh: p_v.PolyData) -> p_v.PolyData:
     Der Deckel laeuft genau den Randkanten entlang, die Punkte sind dieselben
     wie die des Randes und werden beim Zusammenfuehren verschmolzen. Danach
     wird die Wicklung vereinheitlicht und nach aussen gedreht, sonst stimmt
-    .volume nicht. Hat das Mesh noch weitere Loecher, bleiben die offen."""
-    schleife = _rand_schleife(mesh)
-    if schleife is None:
+    .volume nicht.
+
+    Kleine Loecher im Scan bekommen genauso einen Faecher, sonst gaebe es
+    wegen eines Lochs von ein paar mm gar kein Volumen (isolierter Finger
+    mit 8 mm Loch knapp unter der Falte). Groessere als
+    VOLUMEN_LOCH_MAX_UMFANG_MM bleiben offen, dort waere der flache Faecher
+    zu weit weg von der Haut, das gibt dann einen Fehler."""
+    schleifen = _rand_schleifen(mesh)
+    if not schleifen:
         return mesh
 
-    mitte = schleife.mean(axis=0)
-    n = len(schleife)
-    deckel_faces = np.column_stack([np.full(n, 3), np.arange(n), (np.arange(n) + 1) % n, np.full(n, n)])
-    deckel = p_v.PolyData(np.vstack([schleife, mitte]), deckel_faces.ravel())
+    zu = [schleifen[0]] + [s for s in schleifen[1:] if _umfang(s) <= k.VOLUMEN_LOCH_MAX_UMFANG_MM]
+    if len(zu) > 1:
+        print(f"{len(zu) - 1} small hole(s) in the scan closed for the volume")
+
+    deckel_punkte, deckel_faces, versatz = [], [], 0
+    for schleife in zu:
+        n = len(schleife)
+        deckel_punkte += [schleife, schleife.mean(axis=0)[None, :]]
+        deckel_faces.append(np.column_stack([np.full(n, 3), versatz + np.arange(n),
+                                             versatz + (np.arange(n) + 1) % n, np.full(n, versatz + n)]))
+        versatz += n + 1
+    deckel = p_v.PolyData(np.vstack(deckel_punkte), np.vstack(deckel_faces).ravel())
 
     geschlossen = mesh.merge(deckel).triangulate()
     return geschlossen.compute_normals(consistent_normals=True, auto_orient_normals=True,
@@ -408,8 +471,6 @@ def schliesse_offenes_ende(mesh: p_v.PolyData) -> p_v.PolyData:
  
  
 def volumen_gesamtes_mesh(hand_mesh: p_v.PolyData) -> float:
-    # Erst die Dreiecke des Scans einheitlich (siehe _einheitlich_gewickelt),
-    # dann deckeln. schliesse_offenes_ende gibt die geschlossene Flaeche
-    # einheitlich und nach aussen gewickelt zurueck. Bleibt sie offen (noch
-    # ein Loch im Scan), lieber ein Fehler als ein falscher Wert.
-    return _volumen_geschlossen(schliesse_offenes_ende(_einheitlich_gewickelt(hand_mesh)))
+    # Die geschlossene Hand, siehe _geschlossene_hand. Bleibt sie offen (ein
+    # grosses Loch im Scan), lieber ein Fehler als ein falscher Wert.
+    return _volumen_geschlossen(_geschlossene_hand(hand_mesh))

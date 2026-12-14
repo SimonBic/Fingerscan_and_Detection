@@ -331,6 +331,16 @@ ZAHL_FARBE = (255, 255, 255)       # weiss
 # als "kein Gegenstueck", der Punkt bleibt dann aussen.
 AUSWAHL_TREFFER_MM = 1e-3          # mm
 
+# Flaecheninhalt und Umfang einer gezeichneten Flaeche werden auf einem
+# feineren Stueck Haut um die Linie gerechnet (draw_area_on_scan.mess_flaeche):
+# so weit ueber die Linie hinaus, so oft verfeinert (jedes Mal jedes Dreieck
+# in 4), die Linie in diesem Abstand abgetastet
+FLAECHE_MESS_RAND_MM = 3.0
+FLAECHE_MESS_VERFEINERN = 2
+FLAECHE_MESS_LINIE_MM = 0.25
+# Punkte so weit von der Linie zeigen, welche Seite innen ist
+FLAECHE_MESS_SEITE_MM = 1.0
+
 # So weit steht die Nummer einer Messung ueber der Haut. Frueher an den
 # Abstand der abgehobenen Flaeche gekoppelt (1 mm + 0,3 mm), der Wert ist
 # geblieben, damit die Nummern stehen wie bisher.
@@ -359,6 +369,11 @@ EBENE_DECKKRAFT = 0.35
 # 0,15 s). An beiden Enden so viel Luft, damit die Ebene in der Hand bleibt.
 VOLUMEN_REGLER_NACHLAUF_MS = 150
 VOLUMEN_REGLER_LUFT_MM = 0.5
+# Loecher im Scan bis zu diesem Umfang werden fuers Volumen mit einem flachen
+# Faecher geschlossen (30 mm sind knapp 10 mm Durchmesser). Auf einem Finger
+# mit 9 mm Radius fehlt unter so einem Faecher grob 0,06 ml. Groessere
+# Loecher geben einen Fehler statt eines geschaetzten Werts.
+VOLUMEN_LOCH_MAX_UMFANG_MM = 30.0
 # Nur so kleine Materialbilder koennen durchsichtig sein (unsere einfarbigen, 64 px)
 DECKKRAFT_BILD_MAX = 64
 
@@ -369,6 +384,8 @@ STRECKE_ZIFFER_HOEHE = 3.0         # mm
 STRECKE_FARBE_OFFEN = "#F28C28"
 STRECKE_FARBE_FERTIG = "red"
 STRECKE_PUNKT_RADIUS = 0.6         # mm, Kugel je gesetztem Punkt
+# Liegt ein Klick so nah am vorigen, ist es derselbe Punkt (Doppelklick)
+STRECKE_GLEICHER_PUNKT_MM = 0.01
 
 # Der Pfad zwischen zwei Punkten wird wie ein Faden ueber die Haut gespannt
 # (siehe messungen.spanne_pfad), grob nach fein mit diesen Punktabstaenden,
