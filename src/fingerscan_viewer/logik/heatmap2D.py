@@ -48,7 +48,11 @@ def heatmap_main(patienten_ordner, eintraege, digitus):
     # Erzeugt den 2D-'Genesungsverlauf' - eine abgewickelte Ansicht der
     # gewaehlten Markierungen eines Fingers uebereinander, jede in ihrer
     # eigenen, aus der Datei zurueckgelesenen Untersuchungs-Farbe.
-    # eintraege: [(obj_pfad, beschriftung)], beschriftung kommt in die Legende.
+    # eintraege: [(obj_pfad, beschriftung, (R, versatz))], beschriftung kommt
+    # in die Legende. R und versatz sind die Ausrichtung am Nagel aus dem
+    # 3D-Verlauf (ausrichtung_aus_ansicht): Nagel auf +Y, Nagelmitte auf z = 0.
+    # Frueher wurde roh im Koordinatensystem vom Isolieren abgewickelt, das
+    # haengt aber am Nachbarfinger, der beim Isolieren gewaehlt wurde.
     # Gespeichert je Digitus, sonst ueberschreibt ein Finger den anderen.
     patienten_ordner = Path(patienten_ordner)
     if not eintraege:
@@ -62,7 +66,7 @@ def heatmap_main(patienten_ordner, eintraege, digitus):
 def _heatmap_zeichnen(patienten_ordner, eintraege, digitus):
     fig, ax = plt.subplots(figsize=(8, 10))
 
-    for obj_pfad, beschriftung in eintraege:
+    for obj_pfad, beschriftung, (R, versatz) in eintraege:
         try:
             flaeche_punkte = lade_markierung(obj_pfad)
             farbe_rgb = lese_markierungsfarbe(obj_pfad)
@@ -70,13 +74,17 @@ def _heatmap_zeichnen(patienten_ordner, eintraege, digitus):
             print(f"Ueberspringe {obj_pfad.name}: {e}")
             continue
 
+        # Wie im 3D-Verlauf drehen und schieben. Der Schnitt der Abwicklung
+        # (Winkel 0, +X) liegt damit seitlich, 90 Grad neben der Nagelmitte.
+        ausgerichtet = (R @ np.asarray(flaeche_punkte, dtype=float).T).T
+        ausgerichtet[:, 2] += versatz
         farbe_matplotlib = tuple(c / 255 for c in farbe_rgb)
-        koordinaten_2d = flaeche_abwickeln(flaeche_punkte)
+        koordinaten_2d = flaeche_abwickeln(ausgerichtet)
         ax.scatter(koordinaten_2d[:, 0], koordinaten_2d[:, 1],
                    color=farbe_matplotlib, label=beschriftung, s=8, alpha=0.7)
 
     ax.set_xlabel("Bogenlaenge um den Finger (mm)")
-    ax.set_ylabel("Hoehe entlang des Fingers (mm)")
+    ax.set_ylabel("Hoehe ueber der Nagelmitte (mm)")
     ax.set_title(f"Genesungsverlauf D{digitus} - abgewickelte Markierungen")
     ax.legend()
     ax.set_aspect("equal")

@@ -62,7 +62,6 @@ from logik.scan_speicher import SPEICHER, volles_bild_vergessen
 from logik.draw_area_on_scan import (
     draw_main, 
     save_drawn_area, 
-    extract_faces_of_hand,
     lese_markierungsfarbe)
 from logik.vermessung_speichern import (
     baue_zahl_fuer_messung,
@@ -76,11 +75,12 @@ from logik.vermessung_speichern import (
     speichere_volumen,
     schreibe_volumen_liste)
 from logik.heatmap3D import (
-    bereiche_in_markierung,
     speichere_genesungsverlauf,
+    faerbe_genesungsverlauf_ein,
     lade_markierung,
-    finde_nagel_normale,
-    rotationsmatrix_um_z_fuer_nagel_ausrichtung,
+    nagel_oval,
+    nagel_ansicht,
+    ausrichtung_aus_ansicht,
     farb_prioritaet)
 from logik.heatmap2D import heatmap_main
 from logik.patientenordner import (
@@ -185,6 +185,18 @@ class HauptFenster(UI_Aufbau_Mixin, QMainWindow):
         self.genesungsverlauf_gewinner = {}
         self.genesungsverlauf_aktuell_rotiert = None
         self._genesungsverlauf_mesh_fuer_klick = None
+        # Nagel ins Oval drehen, siehe _nagel_ausrichtung_starten
+        self._nagel_ausrichtung_aktiv = False
+        self._nagel_plotter = None
+        self._nagel_oval_actor = None
+        self._nagel_winkel = 0.0
+        self._nagel_hoehe = 0.0
+        self._nagel_hoehen_bereich = (0.0, 0.0)
+        self._nagel_abstand = 0.0
+        self._nagel_maus = None
+        self._genesungsverlauf_referenz_ansicht = None
+        self._genesungsverlauf_ausrichtungen = {}
+        self._genesungsverlauf_2d = []
         self._anleitung_fenster = None
         self._terminal_fenster = None
         # Laedt beim Oeffnen eines Patienten seine Scans im Hintergrund vor
@@ -471,6 +483,8 @@ class HauptFenster(UI_Aufbau_Mixin, QMainWindow):
         self.volumen_ergebnis_container.setVisible(False)
         for button in (self.overlay_buttons):
             button.setVisible(False)
+        # Abbrechen im 3D-Genesungsverlauf: Kamera und Maus wieder frei geben
+        self._nagel_ausrichtung_beenden()
         # Direkt nach dem Oeffnen eines Patienten ist noch kein Scan geladen
         if self.aktueller_ordner is not None:
             self.lade_und_zeige(Path(self.aktueller_ordner))
@@ -1352,20 +1366,6 @@ class HauptFenster(UI_Aufbau_Mixin, QMainWindow):
         # ueber vermessungen_speichern_klick().
         self.haupt_buttons_container.setVisible(False)
         self.farbe_wahl_container.setVisible(True)
-
-    def _heatmap_moeglich(self, markierte):
-        #Die Heatmaps rechnen noch mit genau einer Flaeche je Markierung.
-        #Solange das so ist, wird bei mehreren eingekreisten Bereichen abgelehnt
-        for scan in markierte:
-            anzahl = bereiche_in_markierung(scan.pfad)
-            if anzahl > 1:
-                self.hinweis_label.setText(
-                    f"Die Markierung '{scan.name or scan.pfad.name}' hat {anzahl} getrennte Bereiche. "
-                    "Die Heatmap kann bisher nur einen verarbeiten, das kommt spaeter, falls nötig.")
-                print(f"Heatmap refused, the marking {scan.pfad.name} has {anzahl} separate areas "
-                      "and only one is supported so far")
-                return False
-        return True
 
     def _heatmap_auswahl(self, titel):
         #Fuer welchen Finger und welche seiner Markierungen. Gibt (digitus,
@@ -2260,6 +2260,11 @@ class HauptFenster(UI_Aufbau_Mixin, QMainWindow):
             self._positioniere_overlay_buttons()                             
             return super().eventFilter(obj, event)   
     
+        # 3D-Genesungsverlauf, Nagel ins Oval: nur Drehen um die Fingerachse
+        # und Hoch/Runter, siehe _nagel_ereignis
+        if getattr(self, "_nagel_ausrichtung_aktiv", False) and obj is self._nagel_plotter.interactor:
+            return self._nagel_ereignis(event) or super().eventFilter(obj, event)
+
         if getattr(self, "_pipette_aktiv", False) and obj is self.plotter.interactor and event.type() == QEvent.MouseButtonPress:
             self._pipette_aktiv = False
             self.plotter.interactor.unsetCursor()
@@ -2277,49 +2282,21 @@ class HauptFenster(UI_Aufbau_Mixin, QMainWindow):
         return super().eventFilter(obj, event)
 
 
-    #--- heatmap -----
-
-    def heatmap_klick(self):
-        auswahl = self._heatmap_auswahl("2D-Heatmap / Genesungsverlauf")
-        if auswahl is None:
-            return
-        digitus, struktur, markierte = auswahl
-        if not self._heatmap_moeglich(markierte):
-            return
-        # In der Legende Untersuchung und Name, sonst stehen da nur Ordnernamen
-        eintraege = []
-        for scan in markierte:
-            kopf = untersuchung_text(untersuchung_meta(struktur[scan.untersuchung])) or scan.untersuchung
-            obj = obj_datei(scan.pfad)
-            if obj is not None:
-                eintraege.append((obj, f"{kopf} · {scan.name or scan.pfad.name}"))
-        print(f"Building the 2D heatmap of digitus {digitus} from {len(eintraege)} marked scan(s)")
-        bild = heatmap_main(self.patient_ordner, eintraege, digitus)
-        if bild is None:
-            self.hinweis_label.setText("In den gewählten Markierungen liegt keine .obj.")
-            print("No marked scan with an .obj among the chosen ones, nothing to compare")
-            return
-        print(f"2D heatmap saved as {bild}")
-        self._bild_zeigen(bild)
-
-        # Damit der 2D-Knopf sofort in der Zeitleiste auftaucht
-        self._zeitleiste_aktualisieren()
-
-
     #--- Genesungsverlauf ---
 
     def genesungsverlauf_3d_klick(self):
-        auswahl = self._heatmap_auswahl("3D-Genesungsverlauf")
+        auswahl = self._heatmap_auswahl("3D-Heatmap / Genesungsverlauf")
         if auswahl is None:
             return
         digitus, struktur, markierte = auswahl
-        if not self._heatmap_moeglich(markierte):
-            return
 
         # Je isoliertem Finger ein Eintrag mit allen seinen gewaehlten
-        # Markierungen, dann muss der Nagel pro Finger nur einmal angeklickt
+        # Markierungen, dann muss der Nagel pro Finger nur einmal ausgerichtet
         # werden. Der Finger ist die Herkunft der Markierung.
+        # Fuer die 2D-Heatmap am Ende dieselben Markierungen in der Reihenfolge
+        # der Untersuchungen, mit Untersuchung und Name fuer die Legende.
         eintraege = {}
+        self._genesungsverlauf_2d = []
         for scan in markierte:
             finger = isolierter_vorfahr(scan)
             obj = obj_datei(scan.pfad)
@@ -2329,6 +2306,8 @@ class HauptFenster(UI_Aufbau_Mixin, QMainWindow):
             eintrag = eintraege.setdefault(finger.pfad.resolve(),
                                            {"isolierter_pfad": finger.pfad, "markierungs_pfade": []})
             eintrag["markierungs_pfade"].append(obj)
+            kopf = untersuchung_text(untersuchung_meta(struktur[scan.untersuchung])) or scan.untersuchung
+            self._genesungsverlauf_2d.append((finger.pfad.resolve(), obj, f"{kopf} · {scan.name or scan.pfad.name}"))
         if not eintraege:
             self.hinweis_label.setText("Zu den gewählten Markierungen gibt es keinen isolierten Finger.")
             print("None of the chosen markings belongs to an isolated finger")
@@ -2358,7 +2337,8 @@ class HauptFenster(UI_Aufbau_Mixin, QMainWindow):
         self.genesungsverlauf_index = 0
         self.genesungsverlauf_gewinner = {}
         self.genesungsverlauf_aktuell_rotiert = None
-        self._genesungsverlauf_letzter_klick = None
+        self._genesungsverlauf_referenz_ansicht = None
+        self._genesungsverlauf_ausrichtungen = {}
         self._genesungsverlauf_naechsten_schritt_zeigen()
 
     def _genesungsverlauf_naechsten_schritt_zeigen(self):
@@ -2375,64 +2355,134 @@ class HauptFenster(UI_Aufbau_Mixin, QMainWindow):
             self._rendere_teile(teile)
             self.plotter.reset_camera()
 
-        self._genesungsverlauf_letzter_klick = None   
         print(f"Step {self.genesungsverlauf_index + 1} of {len(self.genesungsverlauf_warteschlange)}: "
-              f"{eintrag['isolierter_pfad'].name} shown, right click the middle of the fingernail")
+              f"{eintrag['isolierter_pfad'].name} shown, turn it until the fingernail sits in the orange oval")
         self.hinweis_label.setText(
             f"Genesungsverlauf ({self.genesungsverlauf_index + 1}/{len(self.genesungsverlauf_warteschlange)}): "
-            f"Fingernagel anklicken, dann 'Nächsten Finger markieren' zum Bestätigen."
+            f"Finger mit gedrückter linker Maustaste drehen und hoch/runter schieben, bis der Nagel im "
+            f"orangen Oval liegt. Dann 'Nächsten Finger markieren'."
         )
         self.button_naechster_finger_overlay.setVisible(True)
         self._positioniere_overlay_buttons()
-        self._genesungsverlauf_picking_aktivieren()
+        self._nagel_ausrichtung_starten(self._genesungsverlauf_mesh_fuer_klick)
 
-    def _genesungsverlauf_picking_aktivieren(self):
-        self.plotter.disable_picking()
+    def _nagel_ausrichtung_starten(self, mesh):
+        # Kein Picking und keine freie Kamera mehr. Der Eventfilter nimmt der
+        # Maus alles ab ausser Drehen um die Fingerachse und Hoch/Runter,
+        # Winkel und Hoehe der Kamera sind am Ende die Lage des Nagels.
+        self._nagel_ausrichtung_beenden()
+        plotter = self.plotter
+        plotter.disable_picking()
+        punkte = np.asarray(mesh.points)
+        #Oval vor den ganzen Finger, sonst verdeckt es an dicken Stellen der Finger
+        self._nagel_abstand = float(np.hypot(punkte[:, 0], punkte[:, 1]).max()) + 2.0
+        self._nagel_hoehen_bereich = (float(punkte[:, 2].min()), float(punkte[:, 2].max()))
+        # Beim Isolieren liegt die Falte auf +X, der Nagel also auf +Y oder -Y.
+        # Von +Y aus sieht man so gleich den Nagel oder die Beere.
+        self._nagel_winkel = np.pi / 2
+        self._nagel_hoehe = self._nagel_hoehen_bereich[1] - k.GENESUNG_NAGEL_START_MM
+        self._nagel_maus = None
+        self._nagel_oval_actor = plotter.add_mesh(
+            nagel_oval(self._nagel_abstand), color=k.GENESUNG_OVAL_FARBE, line_width=k.GENESUNG_OVAL_LINIE,
+            render_lines_as_tubes=True, lighting=False, pickable=False, name="genesungsverlauf_oval")
+        # Parallelprojektion mit fester Groesse: das Oval hat so immer dieselben mm
+        plotter.camera.parallel_projection = True
+        plotter.camera.parallel_scale = k.GENESUNG_ANSICHT_HOEHE_MM / 2
+        # Den Viewer merken, nicht self.plotter, der wechselt mit dem aktiven Viewer
+        self._nagel_plotter = plotter
+        plotter.interactor.installEventFilter(self)
+        plotter.interactor.setFocus()
+        self._nagel_ausrichtung_aktiv = True
+        self._nagel_ausrichtung_anwenden()
 
-        def nagel_geklickt(punkt, picker):
-            self._genesungsverlauf_letzter_klick = np.array(punkt)   
-            self.plotter.add_points(
-                np.array([punkt]), color="yellow", point_size=15,
-                render_points_as_spheres=True, name="genesungsverlauf_nagel_marker"  
-            )
+    def _nagel_ausrichtung_anwenden(self):
+        unten, oben = self._nagel_hoehen_bereich
+        self._nagel_hoehe = float(np.clip(self._nagel_hoehe, unten, oben))
+        kamera, matrix = nagel_ansicht(self._nagel_winkel, self._nagel_hoehe, self._nagel_abstand)
+        plotter = self._nagel_plotter
+        plotter.camera_position = kamera
+        self._nagel_oval_actor.user_matrix = matrix
+        plotter.renderer.reset_camera_clipping_range()
+        plotter.render()
 
-        # picker="cell": die sichtbare Seite, nicht der Netzpunkt naechst am
-        # Strahl (der kann auf der Rueckseite liegen)
-        self.plotter.enable_point_picking(
-            callback=nagel_geklickt,
-            tolerance = 0.01,
-            picker="cell",
-            use_picker=True,
-            show_point=False 
-        )
+    def _nagel_ereignis(self, event) -> bool:
+        # True = verschluckt, VTK bekommt es nicht mehr. Sonst wuerde VTK die
+        # Kamera frei drehen, zoomen oder mit "r" zuruecksetzen.
+        typ = event.type()
+        if typ == QEvent.MouseButtonPress:
+            if event.button() == Qt.LeftButton:
+                self._nagel_maus = event.position()
+            return True
+        if typ == QEvent.MouseMove:
+            if self._nagel_maus is not None and event.buttons() & Qt.LeftButton:
+                position = event.position()
+                dx = position.x() - self._nagel_maus.x()
+                dy = position.y() - self._nagel_maus.y()
+                self._nagel_maus = position
+                # Nach rechts ziehen dreht die Vorderseite nach rechts, also
+                # kreist die Kamera andersrum. Hoch/Runter folgt der Maus genau.
+                mm_je_pixel = k.GENESUNG_ANSICHT_HOEHE_MM / max(self._nagel_plotter.interactor.height(), 1)
+                self._nagel_winkel -= np.radians(dx * k.GENESUNG_DREHEN_GRAD_JE_PIXEL)
+                self._nagel_hoehe += dy * mm_je_pixel
+                self._nagel_ausrichtung_anwenden()
+            return True
+        if typ == QEvent.MouseButtonRelease:
+            if event.button() == Qt.LeftButton:
+                self._nagel_maus = None
+            return True
+        if typ in (QEvent.Wheel, QEvent.MouseButtonDblClick):
+            return True
+        if typ == QEvent.KeyPress:
+            # Pfeiltasten fuer die letzten Grad und Millimeter, wie mit der Maus
+            schritte = {Qt.Key_Left: (k.GENESUNG_TASTE_GRAD, 0.0), Qt.Key_Right: (-k.GENESUNG_TASTE_GRAD, 0.0),
+                        Qt.Key_Up: (0.0, -k.GENESUNG_TASTE_MM), Qt.Key_Down: (0.0, k.GENESUNG_TASTE_MM)}
+            if event.key() in schritte:
+                grad, mm = schritte[event.key()]
+                self._nagel_winkel += np.radians(grad)
+                self._nagel_hoehe += mm
+                self._nagel_ausrichtung_anwenden()
+                return True
+            # Tab bleibt fuers Wechseln des Viewers
+            return event.key() not in (Qt.Key_Tab, Qt.Key_Backtab)
+        return False
+
+    def _nagel_ausrichtung_beenden(self):
+        if not self._nagel_ausrichtung_aktiv:
+            return
+        self._nagel_ausrichtung_aktiv = False
+        self._nagel_maus = None
+        plotter = self._nagel_plotter
+        plotter.interactor.removeEventFilter(self)
+        plotter.remove_actor("genesungsverlauf_oval", reset_camera=False, render=False)
+        plotter.camera.parallel_projection = False
+        self._nagel_plotter = None
+        self._nagel_oval_actor = None
 
     def naechster_finger_markieren_klick(self):
-        if not self.genesungsverlauf_warteschlange:
+        if not self.genesungsverlauf_warteschlange or not self._nagel_ausrichtung_aktiv:
             return
-        if self._genesungsverlauf_letzter_klick is None:
-            self.hinweis_label.setText("Bitte zuerst den Fingernagel anklicken.")
-            print("No fingernail clicked yet, click it before going on")
-            return
-
-        self.plotter.disable_picking()
-        self._genesungsverlauf_nagel_verarbeiten(self._genesungsverlauf_letzter_klick)
+        winkel, hoehe = self._nagel_winkel, self._nagel_hoehe
+        self._nagel_ausrichtung_beenden()
+        self._genesungsverlauf_nagel_verarbeiten(winkel, hoehe)
 
 
-    def _genesungsverlauf_nagel_verarbeiten(self, geklickter_punkt):
+    def _genesungsverlauf_nagel_verarbeiten(self, winkel, hoehe):
         eintrag = self.genesungsverlauf_warteschlange[self.genesungsverlauf_index]
-        mesh = self._genesungsverlauf_mesh_fuer_klick
         ist_aktuell = eintrag["isolierter_pfad"].resolve() == Path(self.aktueller_ordner).resolve()
         print(f"Aligning step {self.genesungsverlauf_index + 1}, this is the loaded scan: {ist_aktuell}, "
-              f"reference already rotated: {self.genesungsverlauf_aktuell_rotiert is not None}")
-        normale = finde_nagel_normale(mesh, geklickter_punkt)
-        R = rotationsmatrix_um_z_fuer_nagel_ausrichtung(normale)
-        versatz = self._genesungsverlauf_hoehen_versatz(mesh)
+              f"reference already rotated: {self.genesungsverlauf_aktuell_rotiert is not None}, "
+              f"nail at {np.degrees(winkel) % 360:.1f} deg and {hoehe:.1f} mm")
+        R, versatz = ausrichtung_aus_ansicht(winkel, hoehe)
+        # Gleich danach rechnet die 2D-Heatmap mit genau dieser Ausrichtung
+        self._genesungsverlauf_ausrichtungen[eintrag["isolierter_pfad"].resolve()] = (R, versatz)
 
         if ist_aktuell:
             rotierte_punkte = (R @ self.aktuelles_hand_mesh.points.T).T
             rotierte_punkte[:, 2] += versatz
             self.genesungsverlauf_aktuell_rotiert = self.aktuelles_hand_mesh.copy()
             self.genesungsverlauf_aktuell_rotiert.points = rotierte_punkte
+            # Das Ergebnis wird spaeter von hier aus gezeigt, mit Blick auf den Nagel
+            self._genesungsverlauf_referenz_ansicht = (winkel, hoehe)
 
         for markierungs_pfad in eintrag["markierungs_pfade"]:
             try:
@@ -2459,41 +2509,49 @@ class HauptFenster(UI_Aufbau_Mixin, QMainWindow):
     def _genesungsverlauf_abschliessen(self):
         self.button_naechster_finger_overlay.setVisible(False)
         self.button_abbruch_overlay.setVisible(False)
-        self.zeige_basis_mesh_neu()
 
         #self.genesungsverlauf_gewinner = bereinige_gewinner(self.aktuelles_hand_mesh, self.genesungsverlauf_gewinner)
 
-        
-        farben_gruppen = {}
-        for vertex_index, farbe in self.genesungsverlauf_gewinner.items():
-            farben_gruppen.setdefault(farbe, []).append(vertex_index)
-
-        print(f"{len(self.genesungsverlauf_gewinner)} vertices marked in {len(farben_gruppen)} colors")
-        for farbe, indices in farben_gruppen.items():
-            maske = np.zeros(self.aktuelles_hand_mesh.n_points, dtype=bool)
-            maske[indices] = True
-            flaeche = extract_faces_of_hand(self.aktuelles_hand_mesh, maske)
-            if flaeche.n_points == 0:
-                continue
-
-            flaeche = flaeche.clean()
-            flaeche = flaeche.compute_normals(point_normals=True, auto_orient_normals=True)
-            flaeche.points = flaeche.points + flaeche.point_normals * 0.3
-
+        # Wie im gespeicherten Scan: die Dreiecke des Fingers selbst eingefaerbt,
+        # nichts mehr darueber gelegt (siehe faerbe_genesungsverlauf_ein)
+        rest_teile, stuecke = faerbe_genesungsverlauf_ein(
+            self.aktuelle_teile, self.aktuelles_hand_mesh, self.genesungsverlauf_gewinner)
+        print(f"{len(self.genesungsverlauf_gewinner)} vertices marked in {len(stuecke)} colors")
+        self.plotter.clear()
+        self._rendere_teile(rest_teile)
+        for farbe, teile_der_farbe in stuecke.items():
             farbe_hex = f"#{farbe[0]:02X}{farbe[1]:02X}{farbe[2]:02X}"
-            self.plotter.add_mesh(flaeche, color=farbe_hex, opacity=1.0)
+            for stueck in teile_der_farbe:
+                self.plotter.add_mesh(stueck, color=farbe_hex, smooth_shading=False)
+
+        # Ergebnis mit Blick auf den Nagel des Referenzfingers, reset_camera
+        # behaelt die Richtung und holt den ganzen Finger ins Bild
+        if self._genesungsverlauf_referenz_ansicht is not None:
+            winkel, hoehe = self._genesungsverlauf_referenz_ansicht
+            self.plotter.camera_position = nagel_ansicht(winkel, hoehe, 0.0)[0]
+        self.plotter.reset_camera()
 
         save_path = speichere_genesungsverlauf(
             self.aktuelles_hand_mesh, self.aktuelle_teile, self.genesungsverlauf_gewinner,
             str(self.aktueller_ordner), self.genesungsverlauf_digitus)
-        self.hinweis_label.setText(f"Genesungsverlauf erstellt und gespeichert: {save_path.parent.name}")
         print(f"3D recovery progress built and saved in {save_path.parent}")
-        # Damit der 3D-Knopf dieses Fingers sofort in der Zeitleiste steht
-        self._zeitleiste_aktualisieren()
 
-    def _genesungsverlauf_hoehen_versatz(self, mesh, ziel_hoehe=30):
-        #Verstz auf Höhe, dass die Fingerspitze auf Höhe 30 ist, dass die Höhe genau passt
-        return ziel_hoehe - mesh.bounds[5]
+        # Die 2D-Heatmap gleich mit, jede Markierung so am Nagel ausgerichtet
+        # wie ihr Finger eben im 3D-Verlauf
+        eintraege_2d = [(obj, beschriftung, self._genesungsverlauf_ausrichtungen[finger])
+                        for finger, obj, beschriftung in self._genesungsverlauf_2d
+                        if finger in self._genesungsverlauf_ausrichtungen]
+        print(f"Building the 2D heatmap of digitus {self.genesungsverlauf_digitus} from "
+              f"{len(eintraege_2d)} marked scan(s) with the alignment of the 3D view")
+        bild = heatmap_main(self.patient_ordner, eintraege_2d, self.genesungsverlauf_digitus)
+        if bild is not None:
+            print(f"2D heatmap saved as {bild}")
+            self.hinweis_label.setText(
+                f"3D-Verlauf und 2D-Heatmap erstellt und gespeichert: {save_path.parent.name}, {bild.name}")
+        else:
+            self.hinweis_label.setText(f"3D-Verlauf erstellt und gespeichert: {save_path.parent.name}")
+        # Damit 3D- und 2D-Knopf dieses Fingers sofort in der Zeitleiste stehen
+        self._zeitleiste_aktualisieren()
 
     def genesungsverlauf_speichern_klick(self):
         if self.aktueller_ordner is None:

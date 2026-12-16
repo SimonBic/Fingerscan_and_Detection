@@ -41,10 +41,10 @@ Zwei Wege, eine markierte Fläche (z. B. den Bereich ohne Gefühl) auf dem Scan 
 
 Über mehrere Untersuchungen hinweg werden die Markierungen gesammelt, jede Untersuchung in ihrer eigenen Farbe (rot, orange, gelb, grün, blau), und:
 
-- als 2D-Verlauf abgewickelt und als PNG gespeichert – Bogenlänge um den Finger gegen Höhe entlang des Fingers. Der Schnitt der Abwicklung liegt bewusst genau an der Zwischenfingerfalte, damit er möglichst selten mitten durch eine tatsächliche Markierung läuft
-- direkt auf den aktuellsten 3D-Scan projiziert (jeder alte Markierungspunkt wandert auf den nächstgelegenen Punkt des aktuellen Scans), sodass man den Verlauf am Finger selbst sieht, ohne Umweg über die 2D-Abwicklung
+- direkt auf den aktuellsten 3D-Scan projiziert (jeder alte Markierungspunkt wandert auf den nächstgelegenen Punkt des aktuellen Scans), sodass man den Verlauf am Finger selbst sieht. Ausgerichtet wird jeder Finger am Nagel: Man dreht ihn um die Fingerachse und schiebt ihn hoch und runter, bis der Nagel in einem orangen Oval liegt. Die Flächen werden direkt auf den Dreiecken des Scans eingefärbt
+- im selben Durchgang mit genau dieser Ausrichtung als 2D-Verlauf abgewickelt und als PNG gespeichert – Bogenlänge um den Finger gegen Höhe über der Nagelmitte. Der Schnitt der Abwicklung liegt seitlich, 90° neben der Nagelmitte
 
-Beides parallel, nicht nur eins – die 2D-Variante ist vor allem für eine mögliche spätere ML-Auswertung gedacht.
+Beides aus einem Knopf, nicht nur eins – die 2D-Variante ist vor allem für eine mögliche spätere ML-Auswertung gedacht.
 
 ## Installation & Verwendung für Linux (fedora bzw. Red Hat / ubuntu bzw. Debian bereits getestet) 
 

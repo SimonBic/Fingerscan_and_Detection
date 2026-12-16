@@ -95,8 +95,10 @@ QPushButton {
    jeweils ein Baum aus Piktogrammen. Die Piktogramme haben dieselbe Farbe
    wie QPushButton, beim Hover nur ganz hell blau, damit das Icon
    erkennbar bleibt. */
-QScrollArea#zeitleiste,
-QWidget#zeitleiste_inhalt {
+QFrame#zeitleiste,
+QScrollArea#zeitleiste_scroll,
+QWidget#zeitleiste_inhalt,
+QFrame#zeitleiste_patient {
     background: #FFFFFF;
     border: none;
 }

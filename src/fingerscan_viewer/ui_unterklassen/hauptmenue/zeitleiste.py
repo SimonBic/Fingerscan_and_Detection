@@ -69,11 +69,13 @@ class Teilbaum(QWidget):
             maler.drawLine(ziel.center().x(), y_mitte, ziel.center().x(), ziel.top() - 1)
 
 
-class Zeitleiste(QScrollArea):
+class Zeitleiste(QFrame):
     #Leiste unten: alle Untersuchungen des gewaehlten Patienten
     #nebeneinander, alt links und neu rechts. Unter jeder Untersuchung ihr
     #Baum, oben das Original, darunter was daraus entstand. Ganz rechts, was
-    #den ganzen Patienten betrifft. Meldet nur per Signal, was geklickt
+    #den ganzen Patienten betrifft (Heatmaps, Neue Untersuchung). Nur die
+    #Untersuchungen scrollen, der Teil des Patienten steht fest rechts oben,
+    #sonst rutschte er beim Scrollen weg. Meldet nur per Signal, was geklickt
     #wurde, das HauptFenster entscheidet, was passiert.
 
     laden = Signal(object)              # Scan-Ordner
@@ -95,11 +97,22 @@ class Zeitleiste(QScrollArea):
         self._geladen = None
         self._kopf_hoehe = 0
         self.setFrameShape(QFrame.NoFrame)
-        self.setWidgetResizable(True)
-        self.setVerticalScrollBarPolicy(Qt.ScrollBarAsNeeded)
-        self.setHorizontalScrollBarPolicy(Qt.ScrollBarAsNeeded)
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
-        self.horizontalScrollBar().ensurePolished()
+        reihe = QHBoxLayout(self)
+        reihe.setContentsMargins(0, 0, 0, 0)
+        reihe.setSpacing(0)
+        # Links die Untersuchungen, nur die scrollen
+        self._scroll = QScrollArea()
+        self._scroll.setObjectName("zeitleiste_scroll")
+        self._scroll.setFrameShape(QFrame.NoFrame)
+        self._scroll.setWidgetResizable(True)
+        self._scroll.setVerticalScrollBarPolicy(Qt.ScrollBarAsNeeded)
+        self._scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAsNeeded)
+        self._scroll.horizontalScrollBar().ensurePolished()
+        reihe.addWidget(self._scroll, stretch=1)
+        # Rechts fest der Teil des Patienten, baut zeige_patient jedes Mal neu
+        self._patient_bereich = QFrame()
+        reihe.addWidget(self._patient_bereich)
         self.zeige_patient(None)
 
     # ---------- Aufbau ----------
@@ -114,7 +127,8 @@ class Zeitleiste(QScrollArea):
         inhalt = QWidget()
         inhalt.setObjectName("zeitleiste_inhalt")
         zeile = QHBoxLayout(inhalt)
-        zeile.setContentsMargins(k.LEISTE_RAND, k.LEISTE_ABSTAND, k.LEISTE_RAND, 0)
+        # Rechts kein Rand, da kommt gleich der Strich vor dem Patienten
+        zeile.setContentsMargins(k.LEISTE_RAND, k.LEISTE_ABSTAND, 0, 0)
         zeile.setSpacing(0)
 
         if self._patient is not None:
@@ -129,26 +143,42 @@ class Zeitleiste(QScrollArea):
                 leer.setObjectName("zeitleiste_leer")
                 zeile.addWidget(leer, alignment=Qt.AlignTop)
             zeile.addStretch(1)
-            self._trenner(zeile)
-            zeile.addWidget(self._patient_gruppe())
 
-        # Den alten Inhalt nicht sofort loeschen: zeige_patient kann aus dem
-        # Klick eines Knopfs darin kommen (Neue Untersuchung), der darf nicht
+        # Der feste Teil rechts: Strich und die Gruppe des Patienten, oben
+        # buendig mit den Untersuchungen
+        patient = QFrame()
+        patient.setObjectName("zeitleiste_patient")
+        patient_zeile = QHBoxLayout(patient)
+        patient_zeile.setContentsMargins(0, k.LEISTE_ABSTAND, k.LEISTE_RAND, 0)
+        patient_zeile.setSpacing(0)
+        if self._patient is not None:
+            self._trenner(patient_zeile)
+            patient_zeile.addWidget(self._patient_gruppe())
+        else:
+            patient.hide()
+
+        # Das Alte nicht sofort loeschen: zeige_patient kann aus dem Klick
+        # eines Knopfs darin kommen (Neue Untersuchung), der darf nicht
         # mitten in seinem eigenen Signal verschwinden
-        alt = self.takeWidget()
+        alt = self._scroll.takeWidget()
         if alt is not None:
             alt.hide()
             alt.deleteLater()
-        self.setWidget(inhalt)
+        self._scroll.setWidget(inhalt)
+        alt = self._patient_bereich
+        self.layout().replaceWidget(alt, patient)
+        alt.hide()
+        alt.deleteLater()
+        self._patient_bereich = patient
         self.markiere_geladen(self._geladen)
 
     def setze_offen(self, offen):
         # Klein ist nur die oberste Reihe zu sehen, dann ohne senkrechte
         # Scrollleiste und wieder ganz nach oben. Offen darf gescrollt werden,
         # wenn der Baum noch tiefer ist.
-        self.setVerticalScrollBarPolicy(Qt.ScrollBarAsNeeded if offen else Qt.ScrollBarAlwaysOff)
+        self._scroll.setVerticalScrollBarPolicy(Qt.ScrollBarAsNeeded if offen else Qt.ScrollBarAlwaysOff)
         if not offen:
-            self.verticalScrollBar().setValue(0)
+            self._scroll.verticalScrollBar().setValue(0)
 
     def hoehe_fuer_ebenen(self, ebenen):
         # So hoch muss die Leiste sein, damit Ueberschrift und 'ebenen' Reihen
@@ -159,7 +189,7 @@ class Zeitleiste(QScrollArea):
             probe.ensurePolished()
             self._kopf_hoehe = probe.sizeHint().height()
         pikto = self._groesse(k.LEISTE_PIKTO_HOEHE, "pikto")
-        leiste = self.horizontalScrollBar().sizeHint().height()
+        leiste = self._scroll.horizontalScrollBar().sizeHint().height()
         return (k.LEISTE_ABSTAND + 2 * k.LEISTE_POLSTER + self._kopf_hoehe + k.LEISTE_ABSTAND
                 + ebenen * pikto + (ebenen - 1) * k.LEISTE_EBENEN_ABSTAND + leiste)
 

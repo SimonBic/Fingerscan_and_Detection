@@ -2,14 +2,11 @@ from pathlib import Path
 import numpy as np
 import trimesh
 import pyvista as p_v
-from PIL import Image
 from scipy.spatial import cKDTree
 
-from logik.draw_area_on_scan import extract_faces_of_hand
-from scipy.sparse import csr_matrix
-from scipy.sparse.csgraph import connected_components
 import konstanten as k
-from logik.patientenordner import obj_datei, scan_info_schreiben
+from logik.patientenordner import scan_info_schreiben
+from logik.vermessung_speichern import _als_trimesh, _flaches_material, _ganze_dreiecke, _hand_geometrien
 
 
 
@@ -17,24 +14,50 @@ def farb_prioritaet(farbe_rgb: tuple) -> int:
     return k.FARB_PRIORITAET.get(farbe_rgb, -1)
 
 
-def finde_nagel_normale(mesh: p_v.PolyData, geklickter_punkt: np.ndarray, anzahl_nachbarn: int = 400) -> np.ndarray:
-    #PCA auf die lokale Nachbarschaft um den geklickten Fingernagel-
-    #Punkt - gibt die lokale Oberflaechen-Normale zurueck (Richtung
-    #der KLEINSTEN Streuung, da eine Nagel-Oberflaeche lokal recht
-    
-    baum = cKDTree(mesh.points)
-    _, indices = baum.query(geklickter_punkt, k=anzahl_nachbarn)
-    nahe_punkte = mesh.points[indices]
-    zentriert = nahe_punkte - nahe_punkte.mean(axis=0)
-    kovarianz = np.cov(zentriert.T)
-    eigenwerte, eigenvektoren = np.linalg.eigh(kovarianz)
-    normale = eigenvektoren[:, np.argmin(eigenwerte)]
- 
-    fusspunkt_auf_achse = np.array([0, 0, geklickter_punkt[2]])
-    nach_aussen = geklickter_punkt - fusspunkt_auf_achse
-    if np.dot(normale, nach_aussen) < 0:
-        normale = -normale
-    return normale
+#Frueher wurde die Nagelmitte angeklickt und die Richtung per PCA aus der
+#Umgebung geschaetzt. Das kam an echten Fingern manchmal umgedreht raus
+#(falsche Seite), und 2 mm daneben geklickt drehte schon um ~16 Grad. Jetzt
+#dreht der Nutzer den Finger selbst, bis der Nagel im Oval liegt. Die Kamera
+#kreist dabei waagerecht um die Fingerachse (z), Winkel und Hoehe der Kamera
+#sind dann direkt Richtung und Hoehe der Nagelmitte.
+
+def nagel_oval(abstand: float) -> p_v.PolyData:
+    #Ellipse fuer die Kamera bei Winkel 0, also Blick entlang -x. Breite
+    #entlang y (im Bild waagerecht), Hoehe entlang z. Liegt bei x = abstand,
+    #also vor dem Finger, gedreht wird sie spaeter ueber user_matrix.
+    t = np.linspace(0, 2 * np.pi, 97)[:-1]
+    punkte = np.column_stack([
+        np.full_like(t, abstand),
+        k.GENESUNG_OVAL_BREITE_MM / 2 * np.cos(t),
+        k.GENESUNG_OVAL_HOEHE_MM / 2 * np.sin(t)])
+    return p_v.lines_from_points(np.vstack([punkte, punkte[:1]]))
+
+
+def _drehung_z(winkel: float) -> np.ndarray:
+    c, s = np.cos(winkel), np.sin(winkel)
+    return np.array([[c, -s, 0], [s, c, 0], [0, 0, 1]])
+
+
+def nagel_ansicht(winkel: float, hoehe: float, abstand: float) -> tuple:
+    #Kamera (Position, Brennpunkt, oben) und user_matrix des Ovals fuer
+    #Winkel (Bogenmass) und Hoehe. Die Kamera bleibt immer waagerecht und
+    #schaut auf die Fingerachse, das Oval faehrt mit und steht so im Bild
+    #fest. Weg genug, dass nichts vom Finger hinter der Kamera liegt.
+    richtung = np.array([np.cos(winkel), np.sin(winkel), 0.0])
+    brennpunkt = np.array([0.0, 0.0, hoehe])
+    kamera = (tuple(brennpunkt + (abstand + 100.0) * richtung), tuple(brennpunkt), (0.0, 0.0, 1.0))
+    matrix = np.eye(4)
+    matrix[:3, :3] = _drehung_z(winkel)
+    matrix[2, 3] = hoehe
+    return kamera, matrix
+
+
+def ausrichtung_aus_ansicht(winkel: float, hoehe: float) -> tuple:
+    #Liegt der Nagel im Oval, zeigt er zur Kamera, also in Richtung Winkel,
+    #und seine Mitte liegt auf der Hoehe. Gedreht wird er auf +Y, die
+    #Nagelmitte kommt auf z = 0. So passen alle Finger aufeinander.
+    R = rotationsmatrix_um_z_fuer_nagel_ausrichtung(np.array([np.cos(winkel), np.sin(winkel), 0.0]))
+    return R, -hoehe
 
 
 def rotationsmatrix_um_z_fuer_nagel_ausrichtung(normale: np.ndarray) -> np.ndarray:
@@ -62,40 +85,57 @@ def lade_markierung(obj_pfad: Path) -> np.ndarray:
     return geladen.vertices
 
 
-def bereiche_in_markierung(markierungs_ordner: Path) -> int:
-    #Zaehlt, aus wie vielen getrennten Stuecken eine gespeicherte Markierung
-    #besteht. Die Heatmaps rechnen bisher mit genau einem, deshalb wird
-    #damit vorher geprueft.
-    obj_pfad = obj_datei(markierungs_ordner)
-    if obj_pfad is None:
-        return 0
-    try:
-        punkte = lade_markierung(obj_pfad)
-    except ValueError:
-        return 0
-    if len(punkte) == 0:
-        return 0
-    #Ueber den Abstand gruppieren: die Stuecke liegen weit
-    #auseinander, innerhalb eines Stuecks sind die Punkte dicht
-    baum = cKDTree(punkte)
-    paare = baum.query_pairs(r=1.0, output_type="ndarray")
-    if len(paare) == 0:
-        return len(punkte)
-    n = len(punkte)
-    matrix = csr_matrix((np.ones(len(paare)), (paare[:, 0], paare[:, 1])), shape=(n, n))
-    anzahl, label = connected_components(matrix + matrix.T, directed=False)
-    #Winzige Splitter nicht mitzaehlen
-    groessen = np.bincount(label)
-    return int((groessen >= 20).sum())
-
-
-
 def baue_farbgruppen_aus_gewinner(aktueller_scan_mesh: p_v.PolyData, gewinner_pro_vertex: dict) -> list:
     punkte_pro_farbe = {}
     for vertex_index, farbe_rgb in gewinner_pro_vertex.items():
         punkte_pro_farbe.setdefault(farbe_rgb, []).append(aktueller_scan_mesh.points[vertex_index])
  
     return [(np.array(punkte), farbe) for farbe, punkte in punkte_pro_farbe.items()]
+
+
+def faerbe_genesungsverlauf_ein(teile: list, hand_mesh: p_v.PolyData, gewinner_pro_vertex: dict) -> tuple:
+    #Wie faerbe_messungen_ein bei der Vermessung: keine abgehobene Kopie der
+    #Flaechen mehr ueber dem Finger, die Dreiecke des Scans selbst werden
+    #eingefaerbt. Frueher wurde jede Farbe 0,3 mm entlang ihrer Normalen
+    #angehoben. Deren Richtung hat VTK (auto_orient_normals) an einer offenen,
+    #um die Spitze gewoelbten Flaeche aber falsch geraten, im Showcase lag die
+    #rote Flaeche so zu 77 % 0,3 mm IM Finger und war nicht zu sehen.
+    #Jetzt liegt nichts mehr ueber oder unter der Haut, es kann also auch
+    #nichts mehr verschwinden oder flackern.
+    #
+    #Ein Dreieck bekommt eine Farbe, sobald eine seiner Ecken sie hat, so
+    #gross wie bisher mit extract_faces_of_hand. Haben die Ecken verschiedene
+    #Farben, gewinnt der hoehere Rang, wie bei den Punkten (farb_prioritaet).
+    #Nur ganze Dreiecke, wegen der UV-Naehte (siehe faerbe_messungen_ein).
+    #
+    #gewinner_pro_vertex zaehlt die Punkte von hand_mesh. Die Teile haben
+    #eigene Punkte (an UV-Naehten doppelt), deshalb je Teilpunkt den
+    #gleichen Handpunkt suchen.
+    #Rueckgabe: rest_teile [(PolyData, textur)] ohne die Flaechen und
+    #{farbe: [Stuecke aus allen Teilen]}
+    rang_je_punkt = np.full(hand_mesh.n_points, -1)
+    farbe_je_rang = {}
+    for index, farbe in gewinner_pro_vertex.items():
+        rang_je_punkt[index] = farb_prioritaet(farbe)
+        farbe_je_rang[farb_prioritaet(farbe)] = farbe
+    baum = cKDTree(np.asarray(hand_mesh.points))
+
+    rest_teile, stuecke = [], {}
+    for pv_mesh, tex in teile:
+        teil = pv_mesh if pv_mesh.is_all_triangles else pv_mesh.triangulate()
+        dreiecke = teil.faces.reshape(-1, 4)[:, 1:]
+        abstand, index = baum.query(np.asarray(teil.points), distance_upper_bound=k.AUSWAHL_TREFFER_MM)
+        rang = np.full(teil.n_points, -1)
+        getroffen = np.isfinite(abstand)
+        rang[getroffen] = rang_je_punkt[index[getroffen]]
+        rang_dreieck = rang[dreiecke].max(axis=1)
+
+        for r in np.unique(rang_dreieck[rang_dreieck >= 0]):
+            stuecke.setdefault(farbe_je_rang[int(r)], []).append(_ganze_dreiecke(teil, rang_dreieck == r))
+        frei = rang_dreieck < 0
+        if frei.any():
+            rest_teile.append((_ganze_dreiecke(teil, frei), tex))
+    return rest_teile, stuecke
 
 
 def speichere_genesungsverlauf(aktueller_scan_mesh: p_v.PolyData, aktuelle_teile: list,
@@ -105,46 +145,20 @@ def speichere_genesungsverlauf(aktueller_scan_mesh: p_v.PolyData, aktuelle_teile
     #steht in der Zeitleiste.
     scan_ordner = Path(path)
     patienten_ordner = scan_ordner.parent.parent
- 
-    farben_gruppen = {}
-    for vertex_index, farbe in gewinner_pro_vertex.items():
-        farben_gruppen.setdefault(farbe, []).append(vertex_index)
- 
+    rest_teile, stuecke = faerbe_genesungsverlauf_ein(aktuelle_teile, aktueller_scan_mesh, gewinner_pro_vertex)
+
+    # Pro Farbe die eingefaerbten Dreiecke des Scans, einfarbig
     geometrien = {}
- 
-    # Pro Farbe eine eigene, eingefaerbte Flaeche bauen
-    for i, (farbe, indices) in enumerate(farben_gruppen.items()):
-        maske = np.zeros(aktueller_scan_mesh.n_points, dtype=bool)
-        maske[indices] = True
-        flaeche = extract_faces_of_hand(aktueller_scan_mesh, maske)
-        if flaeche.n_points == 0:
-            continue
+    for i, (farbe, teile_der_farbe) in enumerate(stuecke.items()):
+        flaeche = _als_trimesh(p_v.merge(teile_der_farbe) if len(teile_der_farbe) > 1 else teile_der_farbe[0])
+        flaeche.remove_unreferenced_vertices()
+        _flaches_material(flaeche, farbe)
+        geometrien[f"genesungsverlauf_{i}"] = flaeche
 
-        flaeche = flaeche.clean()
-        flaeche = flaeche.compute_normals(point_normals=True, auto_orient_normals=True)
-        flaeche.points = flaeche.points + flaeche.point_normals * 0.3
-
- 
-        faces = flaeche.faces.reshape(-1, 4)[:, 1:]
-        tmesh = trimesh.Trimesh(vertices=flaeche.points, faces=faces, process=False)
-        tmesh.remove_unreferenced_vertices()
- 
-        farb_bild = Image.new("RGB", (64, 64), farbe)
-        uv = np.full((len(tmesh.vertices), 2), 0.5)
-        tmesh.visual = trimesh.visual.texture.TextureVisuals(uv=uv, image=farb_bild)
-        geometrien[f"genesungsverlauf_{i}"] = tmesh
- 
-    # Original-Scan-Teile MIT ihrer echten Textur dazupacken
-    for i, (pv_mesh, tex) in enumerate(aktuelle_teile):
-        faces = pv_mesh.faces.reshape(-1, 4)[:, 1:]
-        tmesh = trimesh.Trimesh(vertices=pv_mesh.points, faces=faces, process=False)
-        uv = pv_mesh.active_texture_coordinates
-        bild = Image.fromarray(tex.to_array())
-        tmesh.visual = trimesh.visual.texture.TextureVisuals(uv=uv, image=bild)
-        geometrien[f"scan_teil_{i}"] = tmesh
- 
+    # Der Rest des Scans mit seiner echten Textur
+    geometrien.update(_hand_geometrien(rest_teile))
     scene = trimesh.Scene(geometrien)
- 
+
     finger = f"_D{digitus}" if digitus is not None else ""
     save_name = f"{scan_ordner.name}{finger}_genesungsverlauf"
     ziel_ordner = patienten_ordner / "genesungsverlauf" / save_name

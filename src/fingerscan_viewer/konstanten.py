@@ -317,6 +317,19 @@ LANDMARK_RADIUS = 2
 FARB_REIHENFOLGE = ["rot", "orange", "gelb", "grün", "blau"]
 FARB_PRIORITAET = {HEATMAPFARBEN[name]: index for index, name in enumerate(FARB_REIHENFOLGE)}
 
+# 3D-Genesungsverlauf: Statt den Nagel anzuklicken, dreht man jeden Finger
+# so, dass der Nagel im orangen Oval liegt. Die Kamera kreist dabei nur um
+# die Fingerachse und faehrt hoch und runter, sonst geht nichts.
+GENESUNG_OVAL_BREITE_MM = 10.0       # so breit sieht ein Nagel von vorne ungefaehr aus
+GENESUNG_OVAL_HOEHE_MM = 13.0        # Laenge entlang des Fingers
+GENESUNG_OVAL_FARBE = "#FF8C00"      # das Orange der Heatmap
+GENESUNG_OVAL_LINIE = 5              # Strichstaerke in Pixeln
+GENESUNG_ANSICHT_HOEHE_MM = 60.0     # so viel Finger ist senkrecht im Bild, fest, damit das Oval immer gleich gross ist
+GENESUNG_NAGEL_START_MM = 8.0        # zu Beginn liegt das Oval so weit unter der Fingerspitze
+GENESUNG_DREHEN_GRAD_JE_PIXEL = 0.5  # Maus waagerecht ziehen dreht um so viel je Pixel
+GENESUNG_TASTE_GRAD = 1.0            # Pfeiltaste links/rechts
+GENESUNG_TASTE_MM = 0.5              # Pfeiltaste hoch/runter
+
 
 # ---------- Vermessung speichern ----------
 

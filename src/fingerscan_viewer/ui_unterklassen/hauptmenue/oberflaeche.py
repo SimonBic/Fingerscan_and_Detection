@@ -91,8 +91,8 @@ class UI_Aufbau_Mixin:
             "Bereich einzeichnen", self.zeichnen_klick, haupt_buttons_layout, icon="stift.svg")
         self.button_vermessen = self._knopf(
             "Scan vermessen", self.vermessen_klick, haupt_buttons_layout, icon="vermessen.svg")
-        self.button_heatmap = self._knopf(
-            "2D Heatmap /\nGenesungsverlauf", self.heatmap_klick, haupt_buttons_layout, icon="heatmap2D.svg")
+        # Ein Knopf fuer beide Heatmaps: die 2D-Heatmap entsteht gleich mit,
+        # ausgerichtet wie der 3D-Verlauf
         self.button_genesungsverlauf = self._knopf(
             "3D Heatmap /\nGenesungsverlauf", self.genesungsverlauf_3d_klick, haupt_buttons_layout,
             icon="heatmap3D.svg")

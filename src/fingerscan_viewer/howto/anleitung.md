@@ -50,9 +50,9 @@ Mit der rechten Maustaste auf das Piktogramm des Scans klicken und dem Menü fol
 
 Unten über die ganze Breite steht die Zeitleiste: alle Untersuchungen des Patienten nebeneinander, die älteste links, die neueste rechts. Unter jeder Untersuchung steht ein Baum: oben das Original, darunter mit Linien verbunden alles, was daraus entstanden ist. Ein isolierter Finger hängt am Original, seine Markierungen und Vermessungen hängen am isolierten Finger. Von jedem Typ kann es beliebig viele geben, z. B. zwei isolierte Finger mit verschiedenem Digitus. Unter jedem Piktogramm steht der Typ, beim Finger mit Digitus (z. B. "Isoliert · D2"), und darunter der Name.
 
-Ein Klick auf ein Piktogramm lädt den Scan in den Viewer, das Piktogramm des gerade gezeigten Scans ist dunkler umrandet. Ganz rechts unter "Patient" mit dem Namen stehen 3D- und 2D-Heatmap des Patienten je Digitus sowie "Neue Untersuchung".
+Ein Klick auf ein Piktogramm lädt den Scan in den Viewer, das Piktogramm des gerade gezeigten Scans ist dunkler umrandet. Ganz rechts unter "Patient" mit dem Namen stehen 3D- und 2D-Heatmap des Patienten je Digitus sowie "Neue Untersuchung". Dieser Teil steht fest rechts oben und scrollt nicht mit, wenn die Untersuchungen gescrollt werden.
 
-Die Leiste hat zwei Größen. Klein zeigt sie nur die Überschriften und die oberste Reihe Piktogramme. Ein Klick auf den Pfeil "^" in der Mitte des blauen Strichs fährt sie hoch, dann nimmt sie gut ein Drittel des Fensters ein und zeigt den Baum darunter. Ein zweiter Klick macht sie wieder klein. Passt der Baum auch offen nicht ganz hinein, kann die Leiste in beide Richtungen gescrollt werden. Die zuletzt gewählte Größe bleibt nach einem Neustart erhalten.
+Die Leiste hat zwei Größen. Klein zeigt sie nur die Überschriften und die oberste Reihe Piktogramme. Ein Klick auf den Pfeil "^" in der Mitte des blauen Strichs fährt sie hoch, dann nimmt sie gut ein Drittel des Fensters ein und zeigt den Baum darunter. Ein zweiter Klick macht sie wieder klein. Passt der Baum auch offen nicht ganz hinein, können die Untersuchungen in beide Richtungen gescrollt werden. Die zuletzt gewählte Größe bleibt nach einem Neustart erhalten.
 
 Die Leiste links mit den Funktionen hat ebenfalls zwei Größen. Offen steht in jedem Feld links der Name und rechts das Icon. Ein Klick auf den Pfeil "‹" in der Mitte des blauen Strichs macht sie schmal, dann sind nur noch die Icons zu sehen und der Viewer bekommt mehr Platz. Fährt man mit der Maus über ein Icon, erscheint der Name. Der Pfeil "›" klappt die Leiste wieder auf. In den Untermenüs, z. B. beim Isolieren oder Vermessen, gibt es keine Icons, dort klappt die Leiste von selbst auf und der Pfeil ist grau. Ganz unten in der Leiste steht dann immer "Zurück zum Hauptmenü" mit dem Zurück-Pfeil, damit lässt sich jeder Arbeitsschritt abbrechen. Zurück im Hauptmenü wird sie wieder schmal, wenn sie vorher schmal war. Auch diese Einstellung bleibt nach einem Neustart erhalten.
 
@@ -66,7 +66,7 @@ Bedeutung der Piktogramme (erscheinen erst, wenn der jeweilige Scan vorhanden is
 
 - Lineal -> jeweiliger Scan mit bemessenen Flächen
 
-- 3D- oder 2D-Heatmap -> erscheint ganz rechts in der Zeitleiste, zeigt den Genesungsverlauf in gewählter Dimension
+- 3D- und 2D-Heatmap -> erscheinen ganz rechts in der Zeitleiste, zeigen den Genesungsverlauf am Finger (3D) und abgewickelt (2D)
 
 Ich empfehle das Arbeiten mit einer Maus. Mit einem Trackpad ist die Verwendung freilich auch möglich, aber mit einer Maus wird ein besseres Erlebnis geboten. Im Viewer in der Mitte des Bildschirm kann durch Halten der linken Maustaste der Scan beliebig gedreht werden. Mit dem Mausrad kann gezoomt werden. Durch Halten der mittleren Maustaste (das Mausrad) kann der Scan hin und her geschoben werden. Durch gleichzeitiges Halten der Steuerungstaste (STRG) und der linken Maustaste kann der Scan gedreht werden, mit der Blickrichtung als Achse.
 
@@ -114,7 +114,7 @@ Aus demselben Original lassen sich beliebig viele Finger isolieren, jeder bekomm
 
 ## 5. Bereiche einzeichnen, wie z. B. ein Taubheitsareal
 
-Auf "Bereich einzeichnen" und dann auf "Manuell einzeichnen" klicken, dann mit Rechtsklick Punkte setzen und den Bereich einzeichnen. Die Fläche schließt sich automatisch, wenn der Startpunkt ein zweites Mal angeklickt wird (bzw. < 1 mm in der Nähe). Dann auf "Fertig manuell gezeichnet" klicken, die passende Farbe wählen und der Markierung einen Namen geben. Das eingezeichnete Areal ist jetzt unter dem Stift-Piktogramm verfügbar, es hängt in der Zeitleiste unter dem Scan, auf dem es eingezeichnet wurde. Es kann für die 2D- oder auch die 3D-Heatmap als Genesungsverlaufsanzeige verwendet werden.
+Auf "Bereich einzeichnen" und dann auf "Manuell einzeichnen" klicken, dann mit Rechtsklick Punkte setzen und den Bereich einzeichnen. Die Fläche schließt sich automatisch, wenn der Startpunkt ein zweites Mal angeklickt wird (bzw. < 1 mm in der Nähe). Dann auf "Fertig manuell gezeichnet" klicken, die passende Farbe wählen und der Markierung einen Namen geben. Das eingezeichnete Areal ist jetzt unter dem Stift-Piktogramm verfügbar, es hängt in der Zeitleiste unter dem Scan, auf dem es eingezeichnet wurde. Es kann für die Heatmap (3D und 2D) als Genesungsverlaufsanzeige verwendet werden.
 
 ---
 
@@ -130,19 +130,17 @@ Unter "Scan vermessen" können Strecken, Umfänge, Flächeninhalte sowie Volumin
 
 ---
 
-## 7. 2D-Heatmap
+## 7. 3D-Heatmap / Genesungsverlauf
 
-Erstellt eine 2D-Heatmap, welche die eingezeichneten Flächen als Referenz verwendet, um den Genesungsverlauf zu beschreiben. Zuerst wird gefragt, für welchen Finger (D1 bis D5). Wählbar sind nur Finger, an deren isoliertem Scan schon markiert wurde. Darunter stehen je Untersuchung die Markierungen dieses Fingers, alle angehakt. Was nicht eingehen soll, abhaken. Ergebnis ist eine .png-Datei je Finger, sie erscheint ganz rechts in der Zeitleiste.
+Erstellt aus den eingezeichneten Flächen den Genesungsverlauf eines Fingers, in einem Durchgang als 3D-Heatmap am Finger und als abgewickelte 2D-Heatmap. Zuerst wird gefragt, für welchen Finger (D1 bis D5). Wählbar sind nur Finger, an deren isoliertem Scan schon markiert wurde. Darunter stehen je Untersuchung die Markierungen dieses Fingers, alle angehakt. Was nicht eingehen soll, abhaken. Eine Markierung darf auch aus mehreren getrennten Bereichen bestehen.
 
----
+Übertragen wird alles auf den geöffneten isolierten Finger, wenn er zum gewählten Digitus gehört, sonst auf den Finger der neuesten gewählten Untersuchung. Zum Ausrichten erscheint bei jedem Finger ein oranges Oval. Den Finger mit gedrückter linker Maustaste drehen (nach links/rechts ziehen) und hoch/runter schieben, bis der Fingernagel genau im Oval liegt. Mit den Pfeiltasten geht es feiner. Andere Bewegungen wie Kippen oder Zoomen sind dabei gesperrt. Dann auf "Nächsten Finger markieren" klicken. So liegen die Markierungen aller Untersuchungen gleich zum Nagel, in der Richtung und in der Höhe.
 
-## 8. 3D-Genesungsverlauf
-
-Erstellt eine 3D-Heatmap. Finger und Markierungen werden wie bei der 2D-Heatmap gewählt. Übertragen wird alles auf den geöffneten isolierten Finger, wenn er zum gewählten Digitus gehört, sonst auf den Finger der neuesten gewählten Untersuchung. Bitte dabei bei allen Fingern mit Rechtsklick die Mitte des Fingernagels anklicken, um die Flächen auszurichten. Das Ergebnis erscheint je Finger ganz rechts in der Zeitleiste.
+Danach erscheint der 3D-Verlauf im Viewer: die Flächen sind direkt auf dem Finger eingefärbt, jede Untersuchung in ihrer Farbe. Gleichzeitig entsteht mit derselben Ausrichtung die 2D-Heatmap als .png-Datei: Bogenlänge um den Finger gegen Höhe über der Nagelmitte. Der Schnitt der Abwicklung liegt seitlich, 90° neben der Nagelmitte. Beide erscheinen je Finger ganz rechts in der Zeitleiste.
 
 ---
 
-## 9. Empfohlene Leistung
+## 8. Empfohlene Leistung
 
 Diese Software lädt, verarbeitet und berechnet Handscans. Erfahrungsgemäß haben diese, je nach Kamera mit welcher der Scan erstellt wurde, bis zu 100.000 Vertices und noch mehr Faces. Trotz vieler Optimierungsmaßnahmen wird dafür eine gewisse Leistung benötigt um eine ansprechende User-Experience zu bieten. Ich empfehle folgende Mindest- und Empfehlungsvorrausetzungen:
 
@@ -168,6 +166,6 @@ Diese Daten beruhen auf meiner persönlichen Einschätzung, da ich nicht verschi
 
 ---
 
-## 10. Bugreport, Empfehlungen, Wünsche, Verbesserungen
+## 9. Bugreport, Empfehlungen, Wünsche, Verbesserungen
 
 Ich bin jederzeit offen und dankbar für Verbesserungen, Bugreports, Wünsche usw. Diese können per Email oder per einem sog. Pullrequest auf dem [GitHub Repository](https://github.com/SimonBic/Fingerscan_and_Detection/pulls) geäußert werden.
