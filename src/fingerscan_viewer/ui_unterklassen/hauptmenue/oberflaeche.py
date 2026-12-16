@@ -94,8 +94,8 @@ class UI_Aufbau_Mixin:
         # Ein Knopf fuer beide Heatmaps: die 2D-Heatmap entsteht gleich mit,
         # ausgerichtet wie der 3D-Verlauf
         self.button_genesungsverlauf = self._knopf(
-            "3D Heatmap /\nGenesungsverlauf", self.genesungsverlauf_3d_klick, haupt_buttons_layout,
-            icon="heatmap3D.svg")
+            "Genesungsverlauf", self.genesungsverlauf_3d_klick, haupt_buttons_layout,
+            icon="heatmap.svg")
         self.knopf_layout.addWidget(self.haupt_buttons_container)
 
         # --- Isolieren-Wahl ---

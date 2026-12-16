@@ -130,7 +130,7 @@ Unter "Scan vermessen" können Strecken, Umfänge, Flächeninhalte sowie Volumin
 
 ---
 
-## 7. 3D-Heatmap / Genesungsverlauf
+## 7. Genesungsverlauf
 
 Erstellt aus den eingezeichneten Flächen den Genesungsverlauf eines Fingers, in einem Durchgang als 3D-Heatmap am Finger und als abgewickelte 2D-Heatmap. Zuerst wird gefragt, für welchen Finger (D1 bis D5). Wählbar sind nur Finger, an deren isoliertem Scan schon markiert wurde. Darunter stehen je Untersuchung die Markierungen dieses Fingers, alle angehakt. Was nicht eingehen soll, abhaken. Eine Markierung darf auch aus mehreren getrennten Bereichen bestehen.
 

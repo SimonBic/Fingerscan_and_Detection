@@ -274,6 +274,13 @@ def speichere_genesungsverlauf(aktueller_scan_mesh: p_v.PolyData, aktuelle_teile
     save_name = f"{scan_ordner.name}{finger}_genesungsverlauf"
     ziel_ordner = patienten_ordner / "genesungsverlauf" / save_name
     ziel_ordner.mkdir(parents=True, exist_ok=True)
+    # Gibt es den Verlauf schon (gleiche Referenz, gleicher Finger), erst
+    # seine Dateien weg. Sonst bleiben z.B. Bilder einer Farbe liegen, die es
+    # jetzt nicht mehr gibt, und der alte Zwischenspeicher gleich mit.
+    alte = [*ziel_ordner.glob("*.obj"), *ziel_ordner.glob("*.mtl"), *ziel_ordner.glob("material_*.png"),
+            ziel_ordner / k.ZWISCHENSPEICHER_DATEI]
+    for alt in alte:
+        alt.unlink(missing_ok=True)
     save_path = ziel_ordner / f"{save_name}.obj"
     scene.export(str(save_path))
     scan_info_schreiben(ziel_ordner, "genesungsverlauf", scan_ordner,

@@ -53,6 +53,21 @@ def patient_anlegen(root, name) -> Path:
     return patient_ordner
 
 
+def _verlauf_alter(verlauf) -> tuple:
+    #Wann ein 3D-Verlauf erstellt wurde, zum Sortieren: der Zeitpunkt aus der
+    #scan.json, bei Gleichstand die Aenderungszeit der OBJ. Frueher war es die
+    #Zeit des Ordners. Die bleibt aber beim Ueberschreiben gleich (nur Dateien
+    #darin werden neu geschrieben) und springt, sobald das Vorladen dort den
+    #Zwischenspeicher ablegt. Im Showcase stand so der Verlauf von U4 als
+    #neuester in der Zeitleiste, obwohl der von U3 danach neu erstellt wurde.
+    obj = obj_datei(verlauf)
+    try:
+        obj_zeit = obj.stat().st_mtime_ns if obj is not None else 0
+    except OSError:
+        obj_zeit = 0
+    return str(scan_info(verlauf).get("erstellt") or ""), obj_zeit
+
+
 def heatmaps_je_digitus(patient_ordner) -> dict:
     #{digitus: {"3d": ordner, "2d": bild}} fuer die Zeitleiste. Heatmaps von
     #frueher, als es noch keinen Digitus gab, stehen unter None. Vom 3D-Verlauf
@@ -63,7 +78,7 @@ def heatmaps_je_digitus(patient_ordner) -> dict:
     verlauf_ordner = patient_ordner / "genesungsverlauf"
     if verlauf_ordner.is_dir():
         verlaeufe = [v for v in verlauf_ordner.iterdir() if v.is_dir() and list(v.glob("*.obj"))]
-        for verlauf in sorted(verlaeufe, key=lambda v: v.stat().st_mtime):
+        for verlauf in sorted(verlaeufe, key=_verlauf_alter):
             ergebnis.setdefault(scan_info(verlauf).get("digitus"), {})["3d"] = verlauf
 
     heatmap_ordner = patient_ordner / "heatmap"

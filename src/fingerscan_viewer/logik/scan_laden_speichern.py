@@ -20,6 +20,7 @@ from logik.patientenordner import freier_scan_ordner, name_vorschlag, scan_info_
 from logik.scan_speicher import (
     AnzeigeTextur,
     SPEICHER,
+    _quellen_stand,
     anzeige_textur_aus_datei,
     kopien,
     ladesperre,
@@ -149,19 +150,24 @@ def _roh_laden(obj, vorladen=False):
         roh = SPEICHER.holen(obj)
         if roh is not None:
             return roh, "aus dem Speicher"
+        # Stand der Dateien VOR dem Lesen merken. Wird die OBJ waehrenddessen
+        # ueberschrieben, passt der Stempel nicht mehr und beim naechsten Mal
+        # wird neu gelesen, statt den alten Inhalt weiter zu zeigen.
+        stand = SPEICHER._stand(obj)
+        quellen = _quellen_stand(Path(obj))
         roh = zwischenspeicher_lesen(obj)
         woher = "aus dem Zwischenspeicher"
         if roh is None:
             roh = _aus_obj_lesen(obj)
             woher = "aus der OBJ"
             if vorladen:
-                zwischenspeicher_schreiben(obj, roh)
+                zwischenspeicher_schreiben(obj, roh, quellen)
             else:
                 # Komprimieren dauert ein, zwei Sekunden, das soll das
                 # Anzeigen nicht aufhalten
-                threading.Thread(target=zwischenspeicher_schreiben, args=(obj, roh),
+                threading.Thread(target=zwischenspeicher_schreiben, args=(obj, roh, quellen),
                                  daemon=True, name="Zwischenspeicher schreiben").start()
-        SPEICHER.ablegen(obj, roh, verdraengen=not vorladen)
+        SPEICHER.ablegen(obj, roh, verdraengen=not vorladen, stand=stand)
         return roh, woher
 
 
@@ -244,15 +250,17 @@ class Vorlader:
                     # Schon im Speicher, z.B. gerade im Viewer geoeffnet.
                     # Fehlt nur noch der Zwischenspeicher, aus der Vorlage schreiben.
                     if not zwischenspeicher_vorhanden(obj):
+                        quellen = _quellen_stand(Path(obj))
                         roh = SPEICHER.holen(obj)
                         if roh is not None:
-                            zwischenspeicher_schreiben(obj, roh)
+                            zwischenspeicher_schreiben(obj, roh, quellen)
                     continue
                 if not SPEICHER.platz_fuer_mehr():
                     # Speicher voll: wenigstens den Zwischenspeicher anlegen
                     if not zwischenspeicher_vorhanden(obj):
                         with ladesperre(obj):
-                            zwischenspeicher_schreiben(obj, _aus_obj_lesen(obj))
+                            quellen = _quellen_stand(Path(obj))
+                            zwischenspeicher_schreiben(obj, _aus_obj_lesen(obj), quellen)
                     continue
                 _roh_laden(obj, vorladen=True)
                 # Nur zaehlen, was wirklich im Speicher liegt, ohne Platz

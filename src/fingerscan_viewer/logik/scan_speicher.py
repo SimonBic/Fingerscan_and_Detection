@@ -172,11 +172,16 @@ def _mesh_bauen(daten, praefix, beschreibung):
     return mesh
 
 
-def zwischenspeicher_schreiben(obj, roh):
+def zwischenspeicher_schreiben(obj, roh, quellen=None):
     #roh: [(mesh, textur)] wie aus der OBJ gelesen, unveraendert. Gibt True
     #zurueck, wenn geschrieben wurde. Schlaegt etwas fehl, bleibt es beim
     #langsamen Laden, kaputt geht dabei nichts.
+    #quellen: _quellen_stand(obj) von VOR dem Lesen. Erst danach genommen,
+    #bekam ein alter Inhalt den Stempel einer gerade neu geschriebenen OBJ
+    #(z.B. ein 3D-Verlauf, der ueberschrieben wird, waehrend das Vorladen ihn
+    #liest) und blieb so fuer immer im Zwischenspeicher.
     obj = Path(obj)
+    quellen = _quellen_stand(obj) if quellen is None else quellen
     ziel = obj.parent / k.ZWISCHENSPEICHER_DATEI
     arrays = {}
     teile = []
@@ -202,7 +207,7 @@ def zwischenspeicher_schreiben(obj, roh):
     # schluege genau in diesem Moment fehl.
     zwischen = obj.parent.parent / f".{obj.parent.name}{ziel.name}.{os.getpid()}.{threading.get_ident()}.tmp"
     try:
-        info = {"version": k.ZWISCHENSPEICHER_VERSION, "quellen": _quellen_stand(obj), "teile": teile}
+        info = {"version": k.ZWISCHENSPEICHER_VERSION, "quellen": quellen, "teile": teile}
         arrays["__info__"] = np.array(json.dumps(info))
         with open(zwischen, "wb") as datei:
             np.savez_compressed(datei, **arrays)
@@ -331,14 +336,17 @@ class ScanSpeicher:
     def enthaelt(self, obj):
         return self.holen(obj) is not None
 
-    def ablegen(self, obj, roh, verdraengen=True):
+    def ablegen(self, obj, roh, verdraengen=True, stand=None):
         #verdraengen=False beim Vorladen: nur wenn noch Platz ist, sonst
         #wuerde das Vorladen die Scans hinauswerfen, die gerade gebraucht werden
+        #stand: _stand(obj) von VOR dem Lesen, aus demselben Grund wie bei
+        #zwischenspeicher_schreiben
         schluessel = str(Path(obj).resolve())
-        try:
-            stand = self._stand(obj)
-        except OSError:
-            return False
+        if stand is None:
+            try:
+                stand = self._stand(obj)
+            except OSError:
+                return False
         groesse = _belegt_bytes(roh)
         with self._schloss:
             if groesse > self.max_bytes:

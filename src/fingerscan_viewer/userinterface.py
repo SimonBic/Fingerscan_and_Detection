@@ -2291,7 +2291,7 @@ class HauptFenster(UI_Aufbau_Mixin, QMainWindow):
     #--- Genesungsverlauf ---
 
     def genesungsverlauf_3d_klick(self):
-        auswahl = self._heatmap_auswahl("3D-Heatmap / Genesungsverlauf")
+        auswahl = self._heatmap_auswahl("Genesungsverlauf")
         if auswahl is None:
             return
         digitus, struktur, markierte = auswahl
