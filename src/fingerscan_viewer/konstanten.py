@@ -330,6 +330,16 @@ GENESUNG_DREHEN_GRAD_JE_PIXEL = 0.5  # Maus waagerecht ziehen dreht um so viel j
 GENESUNG_TASTE_GRAD = 1.0            # Pfeiltaste links/rechts
 GENESUNG_TASTE_MM = 0.5              # Pfeiltaste hoch/runter
 
+# Uebertragen auf den Referenzfinger: Frueher kam nur jeder Eckpunkt einer
+# Markierung auf den naechsten Punkt der Referenz. Beide Netze haben Kanten
+# um 0,8 mm und liegen etwas versetzt, da blieben rund 30 % der Punkte unter
+# der Flaeche leer (Loecher, Rot im Showcase in 10 Stuecken). Jetzt wird die
+# ganze Flaeche dicht abgetastet, feiner als die Kanten der Scans.
+GENESUNG_ABTASTEN_MM = 0.3           # alle so viel mm ein Punkt auf der Markierung
+# Was danach noch leer und ganz von einer Farbe umschlossen ist, wird
+# zugefuellt. Echte, gezeichnete Loecher sind deutlich groesser und bleiben.
+GENESUNG_LOCH_MAX_MM2 = 5.0          # mm^2
+
 
 # ---------- Vermessung speichern ----------
 

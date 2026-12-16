@@ -41,8 +41,8 @@ Zwei Wege, eine markierte Fläche (z. B. den Bereich ohne Gefühl) auf dem Scan 
 
 Über mehrere Untersuchungen hinweg werden die Markierungen gesammelt, jede Untersuchung in ihrer eigenen Farbe (rot, orange, gelb, grün, blau), und:
 
-- direkt auf den aktuellsten 3D-Scan projiziert (jeder alte Markierungspunkt wandert auf den nächstgelegenen Punkt des aktuellen Scans), sodass man den Verlauf am Finger selbst sieht. Ausgerichtet wird jeder Finger am Nagel: Man dreht ihn um die Fingerachse und schiebt ihn hoch und runter, bis der Nagel in einem orangen Oval liegt. Die Flächen werden direkt auf den Dreiecken des Scans eingefärbt
-- im selben Durchgang mit genau dieser Ausrichtung als 2D-Verlauf abgewickelt und als PNG gespeichert – Bogenlänge um den Finger gegen Höhe über der Nagelmitte. Der Schnitt der Abwicklung liegt seitlich, 90° neben der Nagelmitte
+- direkt auf den aktuellsten 3D-Scan projiziert, sodass man den Verlauf am Finger selbst sieht. Ausgerichtet wird jeder Finger am Nagel: Man dreht ihn um die Fingerachse und schiebt ihn hoch und runter, bis der Nagel in einem orangen Oval liegt. Jede alte Markierung wird dicht abgetastet (alle 0,3 mm ein Punkt, feiner als die Kanten der Scans), jeder Punkt markiert den nächstgelegenen Punkt des aktuellen Scans. Kleine Restlücken bis 5 mm² werden je Farbe zugefüllt, die Flächen sind also durchgehend. Eingefärbt werden direkt die Dreiecke des Scans, bei Überlappung gewinnt der höhere Farbrang
+- im selben Durchgang mit genau dieser Ausrichtung als 2D-Verlauf abgewickelt und als PNG gespeichert – Bogenlänge um den Finger gegen Höhe über der Nagelmitte. Die Flächen sind gefüllt, der höhere Farbrang liegt oben, die Umrisse aller Flächen bleiben sichtbar. Der Schnitt der Abwicklung liegt automatisch in der größten freien Lücke rund um den Finger, die Nagelmitte ist gestrichelt eingezeichnet
 
 Beides aus einem Knopf, nicht nur eins – die 2D-Variante ist vor allem für eine mögliche spätere ML-Auswertung gedacht.
 

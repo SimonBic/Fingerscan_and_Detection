@@ -5,6 +5,7 @@ import pyvista as p_v
 import vtk
 import numpy as np
 from pathlib import Path
+from scipy.spatial import cKDTree
 
 from PySide6.QtWidgets import (
     QMainWindow, 
@@ -77,11 +78,12 @@ from logik.vermessung_speichern import (
 from logik.heatmap3D import (
     speichere_genesungsverlauf,
     faerbe_genesungsverlauf_ein,
-    lade_markierung,
+    lade_markierung_mesh,
+    markierung_abtasten,
+    gewinner_aus_treffern,
     nagel_oval,
     nagel_ansicht,
-    ausrichtung_aus_ansicht,
-    farb_prioritaet)
+    ausrichtung_aus_ansicht)
 from logik.heatmap2D import heatmap_main
 from logik.patientenordner import (
     untersuchungen_sammeln,
@@ -197,6 +199,10 @@ class HauptFenster(UI_Aufbau_Mixin, QMainWindow):
         self._genesungsverlauf_referenz_ansicht = None
         self._genesungsverlauf_ausrichtungen = {}
         self._genesungsverlauf_2d = []
+        # Je Farbe die getroffenen Punkte der Referenz, erst am Ende wird
+        # daraus genesungsverlauf_gewinner (Loecher zu, dann der Rang)
+        self._genesungsverlauf_treffer = {}
+        self._genesungsverlauf_baum = None
         self._anleitung_fenster = None
         self._terminal_fenster = None
         # Laedt beim Oeffnen eines Patienten seine Scans im Hintergrund vor
@@ -2339,6 +2345,8 @@ class HauptFenster(UI_Aufbau_Mixin, QMainWindow):
         self.genesungsverlauf_aktuell_rotiert = None
         self._genesungsverlauf_referenz_ansicht = None
         self._genesungsverlauf_ausrichtungen = {}
+        self._genesungsverlauf_treffer = {}
+        self._genesungsverlauf_baum = None
         self._genesungsverlauf_naechsten_schritt_zeigen()
 
     def _genesungsverlauf_naechsten_schritt_zeigen(self):
@@ -2481,23 +2489,28 @@ class HauptFenster(UI_Aufbau_Mixin, QMainWindow):
             rotierte_punkte[:, 2] += versatz
             self.genesungsverlauf_aktuell_rotiert = self.aktuelles_hand_mesh.copy()
             self.genesungsverlauf_aktuell_rotiert.points = rotierte_punkte
+            # Einmal fuer alle Markierungen, statt je Punkt find_closest_point
+            self._genesungsverlauf_baum = cKDTree(rotierte_punkte)
             # Das Ergebnis wird spaeter von hier aus gezeigt, mit Blick auf den Nagel
             self._genesungsverlauf_referenz_ansicht = (winkel, hoehe)
 
         for markierungs_pfad in eintrag["markierungs_pfade"]:
             try:
-                markierung_punkte = lade_markierung(markierungs_pfad)
+                punkte, dreiecke = lade_markierung_mesh(markierungs_pfad)
                 farbe = lese_markierungsfarbe(markierungs_pfad)
-                markierung_rotiert = (R @ markierung_punkte.T).T
-                markierung_rotiert[:, 2] += versatz
-                for p in markierung_rotiert:
-                    vertex_index = self.genesungsverlauf_aktuell_rotiert.find_closest_point(p)
-                    bisherige_farbe = self.genesungsverlauf_gewinner.get(vertex_index)
-                    if farb_prioritaet(farbe) > farb_prioritaet(bisherige_farbe):
-                        self.genesungsverlauf_gewinner[vertex_index] = farbe
-                print(f"{len(markierung_punkte)} marked points taken over from {markierungs_pfad.parent.name}")
             except ValueError as e:
                 print(f"Skipping this marking, it could not be read: {e}")
+                continue
+            # Nicht nur die Ecken der Markierung, die ganze Flaeche dicht
+            # abgetastet, sonst bleiben Punkte der Referenz darunter leer
+            gedreht = (R @ punkte.T).T
+            gedreht[:, 2] += versatz
+            abgetastet = markierung_abtasten(gedreht, dreiecke)
+            _, naechste = self._genesungsverlauf_baum.query(abgetastet)
+            treffer = self._genesungsverlauf_treffer.setdefault(farbe, set())
+            treffer.update(naechste.tolist())
+            print(f"{len(punkte)} marked points ({len(abgetastet)} sampled) taken over from "
+                  f"{markierungs_pfad.parent.name}, {len(treffer)} reference points in this color so far")
 
         self.genesungsverlauf_index += 1
         if self.genesungsverlauf_index < len(self.genesungsverlauf_warteschlange):
@@ -2510,7 +2523,10 @@ class HauptFenster(UI_Aufbau_Mixin, QMainWindow):
         self.button_naechster_finger_overlay.setVisible(False)
         self.button_abbruch_overlay.setVisible(False)
 
-        #self.genesungsverlauf_gewinner = bereinige_gewinner(self.aktuelles_hand_mesh, self.genesungsverlauf_gewinner)
+        # Jede Farbe erst fuer sich lochfrei, dann gewinnt je Punkt der
+        # hoehere Rang (siehe gewinner_aus_treffern)
+        self.genesungsverlauf_gewinner = gewinner_aus_treffern(
+            self.aktuelles_hand_mesh, self._genesungsverlauf_treffer)
 
         # Wie im gespeicherten Scan: die Dreiecke des Fingers selbst eingefaerbt,
         # nichts mehr darueber gelegt (siehe faerbe_genesungsverlauf_ein)

@@ -3,6 +3,8 @@ import numpy as np
 import trimesh
 import pyvista as p_v
 from scipy.spatial import cKDTree
+from scipy.sparse import csr_matrix
+from scipy.sparse.csgraph import connected_components
 
 import konstanten as k
 from logik.patientenordner import scan_info_schreiben
@@ -83,6 +85,115 @@ def lade_markierung(obj_pfad: Path) -> np.ndarray:
         return np.vstack(alle_punkte)
 
     return geladen.vertices
+
+
+def lade_markierung_mesh(obj_pfad: Path) -> tuple:
+    #Wie lade_markierung, aber mit den Dreiecken, die Punkte allein reichen
+    #nicht fuer eine lueckenlose Flaeche. Alle Geometrien ausser den
+    #Landmarken kommen in ein Netz, die Dreiecke werden dafuer verschoben.
+    #Rueckgabe: punkte (n, 3) und dreiecke (m, 3), m kann 0 sein.
+    geladen = trimesh.load(str(obj_pfad), process=False, split_objects=True)
+    if isinstance(geladen, trimesh.Scene):
+        geometrien = [geom for name, geom in geladen.geometry.items() if not name.startswith("landmark_")]
+    else:
+        geometrien = [geladen]
+    if not geometrien:
+        raise ValueError(f"{obj_pfad} enthaelt keine Flaechen-Geometrie.")
+
+    alle_punkte, alle_dreiecke, versatz = [], [], 0
+    for geom in geometrien:
+        punkte = np.asarray(geom.vertices, dtype=float)
+        dreiecke = getattr(geom, "faces", None)
+        alle_punkte.append(punkte)
+        if dreiecke is not None and len(dreiecke):
+            alle_dreiecke.append(np.asarray(dreiecke, dtype=np.int64) + versatz)
+        versatz += len(punkte)
+    dreiecke = np.vstack(alle_dreiecke) if alle_dreiecke else np.empty((0, 3), dtype=np.int64)
+    return np.vstack(alle_punkte), dreiecke
+
+
+def markierung_abtasten(punkte: np.ndarray, dreiecke: np.ndarray) -> np.ndarray:
+    #Die Dreiecke so lange teilen, bis keine Kante mehr laenger ist als
+    #GENESUNG_ABTASTEN_MM, und alle Punkte zurueckgeben. So bekommt jeder
+    #Punkt der Referenz unter der Flaeche einen Treffer, nicht nur die, die
+    #zufaellig nah an einer Ecke der Markierung liegen.
+    if not len(dreiecke):
+        return np.asarray(punkte, dtype=float)
+    feine_punkte, _ = trimesh.remesh.subdivide_to_size(
+        np.asarray(punkte, dtype=float), np.asarray(dreiecke), max_edge=k.GENESUNG_ABTASTEN_MM, max_iter=20)
+    return feine_punkte
+
+
+def _dreiecke_von(mesh: p_v.PolyData) -> np.ndarray:
+    teil = mesh if mesh.is_all_triangles else mesh.triangulate()
+    return teil.faces.reshape(-1, 4)[:, 1:]
+
+
+def loecher_fuellen(mesh: p_v.PolyData, treffer: set) -> set:
+    #treffer sind Punkt-Indizes von mesh, die eine Farbe haben. Gezeichnet
+    #wird ein Dreieck, sobald eine Ecke getroffen ist (faerbe_genesungsverlauf_ein),
+    #ein Loch sieht man also nur, wo alle drei Ecken leer sind. Genau diese
+    #Dreiecke werden ueber gemeinsame Kanten zu Gruppen zusammengefasst.
+    #Erst war das hier ueber die Punkte gerechnet, dann hing im Showcase ein
+    #Loch ueber eine Kette einzelner leerer Punkte am "Aussen" und blieb
+    #offen, obwohl die Kette selbst gar nicht zu sehen ist.
+    #Eine Gruppe wird zugefuellt, wenn sie
+    #  - an ein farbiges Dreieck grenzt (also von der Farbe umschlossen ist,
+    #    ein loses Splitterstueck ohne Farbe bleibt so wie es ist),
+    #  - keinen Randpunkt des Netzes hat (sonst ist es das "Aussen", das bis
+    #    zum offenen Ende vom Finger geht),
+    #  - hoechstens GENESUNG_LOCH_MAX_MM2 gross ist.
+    #Rueckgabe: treffer plus alle Ecken der zugefuellten Dreiecke.
+    dreiecke = _dreiecke_von(mesh)
+    n, m = mesh.n_points, len(dreiecke)
+    getroffen = np.zeros(n, dtype=bool)
+    if treffer:
+        getroffen[np.fromiter(treffer, dtype=np.int64)] = True
+    frei = ~getroffen[dreiecke].any(axis=1)
+
+    # Je Kante die Dreiecke daran, nebeneinander nach Kante sortiert
+    kanten = np.sort(np.vstack([dreiecke[:, [0, 1]], dreiecke[:, [1, 2]], dreiecke[:, [2, 0]]]), axis=1)
+    _, kante, anzahl = np.unique(kanten, axis=0, return_inverse=True, return_counts=True)
+    kante = kante.ravel()
+    am_rand = np.zeros(n, dtype=bool)
+    am_rand[kanten[anzahl[kante] == 1].ravel()] = True
+    ordnung = np.argsort(kante, kind="stable")
+    dreieck = np.tile(np.arange(m), 3)[ordnung]
+    gleich = kante[ordnung][1:] == kante[ordnung][:-1]
+    a, b = dreieck[:-1][gleich], dreieck[1:][gleich]
+
+    beide_frei = frei[a] & frei[b]
+    graph = csr_matrix((np.ones(int(beide_frei.sum())), (a[beide_frei], b[beide_frei])), shape=(m, m))
+    _, gruppe = connected_components(graph, directed=False)
+
+    # Eine Gruppe grenzt an die Farbe, wenn sie eine Kante mit einem
+    # farbigen Dreieck teilt
+    gemischt = frei[a] != frei[b]
+    freie_seite = np.where(frei[a[gemischt]], a[gemischt], b[gemischt])
+    an_farbe = np.zeros(m, dtype=bool)
+    an_farbe[gruppe[freie_seite]] = True
+
+    punkte = np.asarray(mesh.points)
+    e0, e1, e2 = punkte[dreiecke[:, 0]], punkte[dreiecke[:, 1]], punkte[dreiecke[:, 2]]
+    dreieck_flaeche = 0.5 * np.linalg.norm(np.cross(e1 - e0, e2 - e0), axis=1)
+    gruppe_flaeche = np.bincount(gruppe[frei], weights=dreieck_flaeche[frei], minlength=m)
+    gruppe_am_rand = np.bincount(gruppe[frei], weights=am_rand[dreiecke[frei]].any(axis=1), minlength=m) > 0
+    fuellen = an_farbe & ~gruppe_am_rand & (gruppe_flaeche <= k.GENESUNG_LOCH_MAX_MM2)
+
+    zugefuellt = np.unique(dreiecke[frei & fuellen[gruppe]])
+    return set(treffer) | set(zugefuellt.tolist())
+
+
+def gewinner_aus_treffern(mesh: p_v.PolyData, treffer_je_farbe: dict) -> dict:
+    #Erst jede Farbe fuer sich lochfrei machen, dann je Punkt die Farbe mit
+    #dem hoechsten Rang (farb_prioritaet). Andersrum, also erst der Rang und
+    #dann fuellen, blieben in einer hoeheren Farbe Sprenkel der niedrigeren.
+    #Rueckgabe: {punkt_index: farbe} wie genesungsverlauf_gewinner
+    gewinner = {}
+    for farbe in sorted(treffer_je_farbe, key=farb_prioritaet):
+        for index in loecher_fuellen(mesh, treffer_je_farbe[farbe]):
+            gewinner[int(index)] = farbe
+    return gewinner
 
 
 def baue_farbgruppen_aus_gewinner(aktueller_scan_mesh: p_v.PolyData, gewinner_pro_vertex: dict) -> list:

@@ -136,7 +136,9 @@ Erstellt aus den eingezeichneten Flächen den Genesungsverlauf eines Fingers, in
 
 Übertragen wird alles auf den geöffneten isolierten Finger, wenn er zum gewählten Digitus gehört, sonst auf den Finger der neuesten gewählten Untersuchung. Zum Ausrichten erscheint bei jedem Finger ein oranges Oval. Den Finger mit gedrückter linker Maustaste drehen (nach links/rechts ziehen) und hoch/runter schieben, bis der Fingernagel genau im Oval liegt. Mit den Pfeiltasten geht es feiner. Andere Bewegungen wie Kippen oder Zoomen sind dabei gesperrt. Dann auf "Nächsten Finger markieren" klicken. So liegen die Markierungen aller Untersuchungen gleich zum Nagel, in der Richtung und in der Höhe.
 
-Danach erscheint der 3D-Verlauf im Viewer: die Flächen sind direkt auf dem Finger eingefärbt, jede Untersuchung in ihrer Farbe. Gleichzeitig entsteht mit derselben Ausrichtung die 2D-Heatmap als .png-Datei: Bogenlänge um den Finger gegen Höhe über der Nagelmitte. Der Schnitt der Abwicklung liegt seitlich, 90° neben der Nagelmitte. Beide erscheinen je Finger ganz rechts in der Zeitleiste.
+Danach erscheint der 3D-Verlauf im Viewer: die Flächen sind direkt auf dem Finger eingefärbt, jede Untersuchung in ihrer Farbe, durchgehend und ohne Löcher. Kleine Lücken, die beim Übertragen zwischen zwei Scans entstehen, werden zugefüllt (bis 5 mm²). Ein größeres Loch, das wirklich so eingezeichnet wurde, bleibt offen. Wo sich Flächen überlappen, liegt die Farbe mit dem höheren Rang oben (rot, orange, gelb, grün, blau, von unten nach oben).
+
+Gleichzeitig entsteht mit derselben Ausrichtung die 2D-Heatmap als .png-Datei: Bogenlänge um den Finger gegen Höhe über der Nagelmitte. Die Flächen sind gefüllt, überlappen sie sich, liegt wie in 3D der höhere Rang oben. Die Umrisse aller Flächen werden darüber gezeichnet, so sieht man auch eine verdeckte Fläche in voller Größe. Der Schnitt der Abwicklung kommt automatisch an die Stelle rund um den Finger, an der keine Fläche liegt, dann wird keine Fläche auseinandergerissen. Zur Orientierung ist die Nagelmitte als gestrichelte Linie eingezeichnet. Beide erscheinen je Finger ganz rechts in der Zeitleiste.
 
 ---
 
